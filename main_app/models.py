@@ -698,6 +698,13 @@ class ExtraClassSchedule(models.Model):
                 covered = set(range(ua.period_number, ua.period_number + int(ua.duration_periods)))
                 if covered & set(occupied_periods):
                     raise ValidationError("Selected time overlaps with marked unavailability")
+        except ValidationError:
+            # A real conflict was found above -- let it propagate. Only
+            # unexpected errors in the datetime/period mapping itself
+            # (the actual intent of this try/except, per the comment
+            # below) should be swallowed; silently catching ValidationError
+            # here made every conflict check in this block a no-op.
+            raise
         except Exception:
             # Best-effort conflict detection; do not fail clean due to mapping errors
             pass

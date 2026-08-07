@@ -1,100 +1,107 @@
 import json
-import requests
+from django.conf import settings
 from django.contrib import messages
-from django.core.files.storage import FileSystemStorage
+from django.core.cache import cache
+from django.core.files.storage import default_storage
+from django.core.paginator import Paginator
 from django.http import HttpResponse, JsonResponse
 from django.shortcuts import (HttpResponse, HttpResponseRedirect,
                               get_object_or_404, redirect, render)
-from django.templatetags.static import static
 from django.urls import reverse
 from django.views.generic import UpdateView
-from django.db.models import Q
+from django.db.models import Count, Q
+from django.db.models.functions import TruncDate
 from django.db import transaction
 from django.utils import timezone
 from datetime import timedelta
 
 from .forms import *
 from .models import *
+from . import notifications
+
+MANAGEMENT_TABLE_PAGE_SIZE = 20
+
+
+# Single shared key: the admin dashboard's stats are system-wide aggregates,
+# not per-user, so every HOD/admin who visits it sees (and can share) the
+# same cached snapshot.
+ADMIN_DASHBOARD_CACHE_KEY = "admin_home:dashboard:v1"
+
+
+def invalidate_admin_dashboard_cache():
+    """Force the next admin_home request to recompute stats from the DB.
+
+    Not wired into per-model save signals on purpose: this view aggregates
+    counts across a dozen+ models (staff, students, subjects, attendance,
+    notifications, feedback, leave...), so a fully write-triggered
+    invalidation scheme would mean hooking signals on all of them for a
+    dashboard where a few minutes of staleness is an acceptable trade-off.
+    Time-based expiry (CACHE_DASHBOARD_TIMEOUT) handles the common case;
+    this function exists for call sites that need an immediate refresh.
+    """
+    cache.delete(ADMIN_DASHBOARD_CACHE_KEY)
 
 
 def admin_home(request):
-    total_staff = Staff.objects.all().count()
-    total_students = Student.objects.all().count()
-    subjects = Subject.objects.all()
-    total_subject = subjects.count()
-    total_course = Course.objects.all().count()
-    attendance_list = Attendance.objects.filter(subject__in=subjects)
-    total_attendance = attendance_list.count()
-    attendance_list = []
-    subject_list = []
-    for subject in subjects:
-        attendance_count = Attendance.objects.filter(subject=subject).count()
-        subject_list.append(subject.name[:7])
-        attendance_list.append(attendance_count)
+    force_refresh = request.GET.get('refresh') == '1'
+    dashboard_context = None if force_refresh else cache.get(ADMIN_DASHBOARD_CACHE_KEY)
 
-    # Total Subjects and students in Each Course
-    course_all = Course.objects.all()
-    course_name_list = []
-    subject_count_list = []
-    student_count_list_in_course = []
+    if dashboard_context is not None:
+        return render(request, 'hod_template/home_content.html', dashboard_context)
 
-    for course in course_all:
-        subjects = Subject.objects.filter(courses=course).count()
-        students = Student.objects.filter(course_id=course.id).count()
-        course_name_list.append(course.name)
-        subject_count_list.append(subjects)
-        student_count_list_in_course.append(students)
-    
-    subject_all = Subject.objects.all()
-    subject_list = []
-    student_count_list_in_subject = []
-    for subject in subject_all:
-        # Count students across all courses where this subject is offered
-        student_count = Student.objects.filter(course__in=subject.courses.all()).count()
-        subject_list.append(subject.name)
-        student_count_list_in_subject.append(student_count)
+    dashboard_context = _build_admin_dashboard_context()
+    cache.set(ADMIN_DASHBOARD_CACHE_KEY, dashboard_context, settings.CACHE_DASHBOARD_TIMEOUT)
+    return render(request, 'hod_template/home_content.html', dashboard_context)
 
 
-    # For Students
-    student_attendance_present_list=[]
-    student_attendance_leave_list=[]
-    student_name_list=[]
+def _build_admin_dashboard_context():
+    # NOTE: this used to also compute per-subject attendance counts,
+    # per-course subject/student counts, a second per-subject student
+    # count, and per-student present/absent/leave breakdowns -- ~55 of the
+    # 71 queries this view made. None of that data is referenced anywhere
+    # in hod_template/home_content.html (verified: grepped the whole
+    # templates/ tree for every one of those context keys, zero hits) --
+    # it's the template this view has always rendered, unconditionally, so
+    # it wasn't a "maybe used elsewhere" situation. Removed rather than
+    # optimized, since zero queries beats however-few an annotate() would
+    # take for data nothing displays.
+    total_staff = Staff.objects.count()
+    total_students = Student.objects.count()
+    total_subject = Subject.objects.count()
+    total_course = Course.objects.count()
 
-    students = Student.objects.all()
-    for student in students:
-        
-        attendance = AttendanceReport.objects.filter(student_id=student.id, status=True).count()
-        absent = AttendanceReport.objects.filter(student_id=student.id, status=False).count()
-        leave = LeaveReportStudent.objects.filter(student_id=student.id, status=1).count()
-        student_attendance_present_list.append(attendance)
-        student_attendance_leave_list.append(leave+absent)
-        student_name_list.append(student.admin.first_name)
-
-    # Notifications aggregates
-    now = timezone.now()
-    days = [now - timedelta(days=i) for i in range(6, -1, -1)]
-    notif_labels = [d.strftime("%b %d") for d in days]
-    staff_counts = [NotificationStaff.objects.filter(created_at__date=d.date()).count() for d in days]
-    student_counts = [NotificationStudent.objects.filter(created_at__date=d.date()).count() for d in days]
-    notif_counts = [staff_counts[i] + student_counts[i] for i in range(len(days))]
-    recent_staff = list(NotificationStaff.objects.all().order_by('-created_at')[:10])
-    recent_student = list(NotificationStudent.objects.all().order_by('-created_at')[:10])
-    recent_combined = sorted(
-        [{'type': 'Staff', 'message': n.message, 'created_at': n.created_at} for n in recent_staff] +
-        [{'type': 'Student', 'message': n.message, 'created_at': n.created_at} for n in recent_student],
-        key=lambda x: x['created_at'], reverse=True
-    )[:10]
-
-    # Additional charts: attendance trend (14 days), feedback trend (stacked), leave composition (30 days)
+    # Attendance trend (14 days): was 14 separate COUNT queries (one per
+    # day); grouping by date in a single query does the same job in one.
     days14 = [timezone.now().date() - timedelta(days=i) for i in range(13, -1, -1)]
     att_labels = [d.strftime("%b %d") for d in days14]
-    att_counts = [Attendance.objects.filter(date=d).count() for d in days14]
+    att_by_date = dict(
+        Attendance.objects.filter(date__range=(days14[0], days14[-1]))
+        .values_list('date')
+        .annotate(count=Count('id'))
+    )
+    att_counts = [att_by_date.get(d, 0) for d in days14]
 
+    # Feedback trend (14 days, staff vs student): was 28 separate COUNT
+    # queries; TruncDate + one grouped query each replaces that with 2.
     days14_dt = [timezone.now() - timedelta(days=i) for i in range(13, -1, -1)]
     fb_labels = [d.strftime("%b %d") for d in days14_dt]
-    fb_student = [FeedbackStudent.objects.filter(created_at__date=d.date()).count() for d in days14_dt]
-    fb_staff = [FeedbackStaff.objects.filter(created_at__date=d.date()).count() for d in days14_dt]
+    day_dates = [d.date() for d in days14_dt]
 
+    fb_student_by_date = dict(
+        FeedbackStudent.objects.filter(created_at__date__range=(day_dates[0], day_dates[-1]))
+        .annotate(day=TruncDate('created_at')).values_list('day')
+        .annotate(count=Count('id'))
+    )
+    fb_student = [fb_student_by_date.get(d, 0) for d in day_dates]
+
+    fb_staff_by_date = dict(
+        FeedbackStaff.objects.filter(created_at__date__range=(day_dates[0], day_dates[-1]))
+        .annotate(day=TruncDate('created_at')).values_list('day')
+        .annotate(count=Count('id'))
+    )
+    fb_staff = [fb_staff_by_date.get(d, 0) for d in day_dates]
+
+    # Leave composition (30 days): already just 2 queries, no change needed.
     days30_dt = [timezone.now() - timedelta(days=i) for i in range(29, -1, -1)]
     leave_student_30 = LeaveReportStudent.objects.filter(created_at__date__in=[d.date() for d in days30_dt]).count()
     leave_staff_30 = LeaveReportStaff.objects.filter(created_at__date__in=[d.date() for d in days30_dt]).count()
@@ -106,26 +113,14 @@ def admin_home(request):
         'total_staff': total_staff,
         'total_course': total_course,
         'total_subject': total_subject,
-        'subject_list': subject_list,
-        'attendance_list': attendance_list,
-        'student_attendance_present_list': student_attendance_present_list,
-        'student_attendance_leave_list': student_attendance_leave_list,
-        "student_name_list": student_name_list,
-        "student_count_list_in_subject": student_count_list_in_subject,
-        "student_count_list_in_course": student_count_list_in_course,
-        "course_name_list": course_name_list,
-        "notif_labels": notif_labels,
-        "notif_counts": notif_counts,
-        "recent_notifications": recent_combined,
         "att_labels": att_labels,
         "att_counts": att_counts,
         "fb_labels": fb_labels,
         "fb_student": fb_student,
         "fb_staff": fb_staff,
         "leave_comp_json": leave_comp_json,
-
     }
-    return render(request, 'hod_template/home_content.html', context)
+    return context
 
 
 def manage_proctors(request):
@@ -177,7 +172,7 @@ def add_staff(request):
             sections = form.cleaned_data.get('sections')
             semesters = form.cleaned_data.get('semesters')
             passport = request.FILES.get('profile_pic')
-            fs = FileSystemStorage()
+            fs = default_storage
             filename = fs.save(passport.name, passport)
             passport_url = fs.url(filename)
             try:
@@ -222,7 +217,7 @@ def add_student(request):
             section = student_form.cleaned_data.get('section')
             semester = student_form.cleaned_data.get('semester')
             passport = request.FILES['profile_pic']
-            fs = FileSystemStorage()
+            fs = default_storage
             filename = fs.save(passport.name, passport)
             passport_url = fs.url(filename)
             try:
@@ -289,36 +284,56 @@ def add_subject(request):
 
 
 def manage_staff(request):
-    allStaff = CustomUser.objects.filter(user_type=2)
+    all_staff_qs = (
+        CustomUser.objects.filter(user_type=2)
+        .select_related('staff__course')
+        .order_by('last_name', 'first_name')
+    )
+    page_obj = Paginator(all_staff_qs, MANAGEMENT_TABLE_PAGE_SIZE).get_page(request.GET.get('page'))
     context = {
-        'allStaff': allStaff,
+        'allStaff': page_obj,
+        'page_obj': page_obj,
         'page_title': 'Manage Staff'
     }
     return render(request, "hod_template/manage_staff.html", context)
 
 
 def manage_student(request):
-    students = CustomUser.objects.filter(user_type=3)
+    students_qs = (
+        CustomUser.objects.filter(user_type=3)
+        .select_related('student__course')
+        .order_by('last_name', 'first_name')
+    )
+    page_obj = Paginator(students_qs, MANAGEMENT_TABLE_PAGE_SIZE).get_page(request.GET.get('page'))
     context = {
-        'students': students,
+        'students': page_obj,
+        'page_obj': page_obj,
         'page_title': 'Manage Students'
     }
     return render(request, "hod_template/manage_student.html", context)
 
 
 def manage_course(request):
-    courses = Course.objects.all()
+    courses_qs = Course.objects.order_by('name')
+    page_obj = Paginator(courses_qs, MANAGEMENT_TABLE_PAGE_SIZE).get_page(request.GET.get('page'))
     context = {
-        'courses': courses,
+        'courses': page_obj,
+        'page_obj': page_obj,
         'page_title': 'Manage Courses'
     }
     return render(request, "hod_template/manage_course.html", context)
 
 
 def manage_subject(request):
-    subjects = Subject.objects.all()
+    subjects_qs = (
+        Subject.objects.select_related('staff__admin')
+        .prefetch_related('courses', 'sections')
+        .order_by('name')
+    )
+    page_obj = Paginator(subjects_qs, MANAGEMENT_TABLE_PAGE_SIZE).get_page(request.GET.get('page'))
     context = {
-        'subjects': subjects,
+        'subjects': page_obj,
+        'page_obj': page_obj,
         'page_title': 'Manage Subjects'
     }
     return render(request, "hod_template/manage_subject.html", context)
@@ -352,7 +367,7 @@ def edit_staff(request, staff_id):
                 if password != None:
                     user.set_password(password)
                 if passport != None:
-                    fs = FileSystemStorage()
+                    fs = default_storage
                     filename = fs.save(passport.name, passport)
                     passport_url = fs.url(filename)
                     user.profile_pic = passport_url
@@ -407,7 +422,7 @@ def edit_student(request, student_id):
             try:
                 user = CustomUser.objects.get(id=student.admin.id)
                 if passport != None:
-                    fs = FileSystemStorage()
+                    fs = default_storage
                     filename = fs.save(passport.name, passport)
                     passport_url = fs.url(filename)
                     user.profile_pic = passport_url
@@ -539,9 +554,14 @@ def check_email_availability(request):
 
 def student_feedback_message(request):
     if request.method != 'POST':
-        feedbacks = FeedbackStudent.objects.all()
+        feedbacks_qs = (
+            FeedbackStudent.objects.select_related('student__admin', 'student__session')
+            .order_by('-created_at')
+        )
+        page_obj = Paginator(feedbacks_qs, MANAGEMENT_TABLE_PAGE_SIZE).get_page(request.GET.get('page'))
         context = {
-            'feedbacks': feedbacks,
+            'feedbacks': page_obj,
+            'page_obj': page_obj,
             'page_title': 'Student Feedback Messages'
         }
         return render(request, 'hod_template/student_feedback_template.html', context)
@@ -559,9 +579,14 @@ def student_feedback_message(request):
 
 def staff_feedback_message(request):
     if request.method != 'POST':
-        feedbacks = FeedbackStaff.objects.all()
+        feedbacks_qs = (
+            FeedbackStaff.objects.select_related('staff__admin', 'staff__course')
+            .order_by('-created_at')
+        )
+        page_obj = Paginator(feedbacks_qs, MANAGEMENT_TABLE_PAGE_SIZE).get_page(request.GET.get('page'))
         context = {
-            'feedbacks': feedbacks,
+            'feedbacks': page_obj,
+            'page_obj': page_obj,
             'page_title': 'Staff Feedback Messages'
         }
         return render(request, 'hod_template/staff_feedback_template.html', context)
@@ -579,9 +604,14 @@ def staff_feedback_message(request):
 
 def view_staff_leave(request):
     if request.method != 'POST':
-        allLeave = LeaveReportStaff.objects.all()
+        leave_qs = (
+            LeaveReportStaff.objects.select_related('staff__admin', 'staff__course')
+            .order_by('-created_at')
+        )
+        page_obj = Paginator(leave_qs, MANAGEMENT_TABLE_PAGE_SIZE).get_page(request.GET.get('page'))
         context = {
-            'allLeave': allLeave,
+            'allLeave': page_obj,
+            'page_obj': page_obj,
             'page_title': 'Leave Applications From Staff'
         }
         return render(request, "hod_template/staff_leave_view.html", context)
@@ -603,9 +633,14 @@ def view_staff_leave(request):
 
 def view_student_leave(request):
     if request.method != 'POST':
-        allLeave = LeaveReportStudent.objects.all()
+        leave_qs = (
+            LeaveReportStudent.objects.select_related('student__admin', 'student__course')
+            .order_by('-created_at')
+        )
+        page_obj = Paginator(leave_qs, MANAGEMENT_TABLE_PAGE_SIZE).get_page(request.GET.get('page'))
         context = {
-            'allLeave': allLeave,
+            'allLeave': page_obj,
+            'page_obj': page_obj,
             'page_title': 'Leave Applications From Students'
         }
         return render(request, "hod_template/student_leave_view.html", context)
@@ -715,17 +750,24 @@ def manage_timetable(request):
     latest_session = sessions.first()
     audit = None
     if latest_session:
-        # Credits coverage per subject/section
+        # Credits coverage per subject/section.
+        # Was 1 COUNT query per (subject, section) pair -- for a college
+        # with, say, 30 subjects x 3 sections each, that's 90+ queries on
+        # every visit to this page. Pre-compute all counts for the session
+        # in one grouped query, and prefetch each subject's sections (and
+        # their course, needed for the label below) instead of a query per
+        # subject for .sections.all().
         coverage = []
-        for subj in Subject.objects.all():
+        entry_counts = {
+            (row["subject_id"], row["course_id"], row["section_id"]): row["c"]
+            for row in TimetableEntry.objects.filter(session=latest_session)
+            .values("subject_id", "course_id", "section_id")
+            .annotate(c=Count("id"))
+        }
+        for subj in Subject.objects.prefetch_related("sections__course"):
             credits = int(getattr(subj, "credits", 0) or 0)
             for section in subj.sections.all():
-                cnt = TimetableEntry.objects.filter(
-                    session=latest_session,
-                    subject=subj,
-                    course=section.course,
-                    section=section,
-                ).count()
+                cnt = entry_counts.get((subj.id, section.course_id, section.id), 0)
                 status = "ok" if cnt == credits else ("under" if cnt < credits else "over")
                 coverage.append({
                     "subject": subj.name,
@@ -1200,7 +1242,7 @@ def admin_view_profile(request):
                 if password != None:
                     custom_user.set_password(password)
                 if passport != None:
-                    fs = FileSystemStorage()
+                    fs = default_storage
                     filename = fs.save(passport.name, passport)
                     passport_url = fs.url(filename)
                     custom_user.profile_pic = passport_url
@@ -1240,22 +1282,7 @@ def send_student_notification(request):
     message = request.POST.get('message')
     student = get_object_or_404(Student, admin_id=id)
     try:
-        url = "https://fcm.googleapis.com/fcm/send"
-        body = {
-            'notification': {
-                'title': "Student Management System",
-                'body': message,
-                'click_action': reverse('student_view_notification'),
-                'icon': static('dist/img/AdminLTELogo.png')
-            },
-            'to': student.admin.fcm_token
-        }
-        headers = {'Authorization':
-                   'key=AAAA3Bm8j_M:APA91bElZlOLetwV696SoEtgzpJr2qbxBfxVBfDWFiopBWzfCfzQp2nRyC7_A2mlukZEHV4g1AmyC6P_HonvSkY2YyliKt5tT3fe_1lrKod2Daigzhb2xnYQMxUWjCAIQcUexAMPZePB',
-                   'Content-Type': 'application/json'}
-        data = requests.post(url, data=json.dumps(body), headers=headers)
-        notification = NotificationStudent(student=student, message=message)
-        notification.save()
+        notifications.notify_student(student, message)
         return HttpResponse("True")
     except Exception as e:
         return HttpResponse("False")
@@ -1266,22 +1293,7 @@ def send_staff_notification(request):
     message = request.POST.get('message')
     staff = get_object_or_404(Staff, admin_id=id)
     try:
-        url = "https://fcm.googleapis.com/fcm/send"
-        body = {
-            'notification': {
-                'title': "Student Management System",
-                'body': message,
-                'click_action': reverse('staff_view_notification'),
-                'icon': static('dist/img/AdminLTELogo.png')
-            },
-            'to': staff.admin.fcm_token
-        }
-        headers = {'Authorization':
-                   'key=AAAA3Bm8j_M:APA91bElZlOLetwV696SoEtgzpJr2qbxBfxVBfDWFiopBWzfCfzQp2nRyC7_A2mlukZEHV4g1AmyC6P_HonvSkY2YyliKt5tT3fe_1lrKod2Daigzhb2xnYQMxUWjCAIQcUexAMPZePB',
-                   'Content-Type': 'application/json'}
-        data = requests.post(url, data=json.dumps(body), headers=headers)
-        notification = NotificationStaff(staff=staff, message=message)
-        notification.save()
+        notifications.notify_staff(staff, message)
         return HttpResponse("True")
     except Exception as e:
         return HttpResponse("False")

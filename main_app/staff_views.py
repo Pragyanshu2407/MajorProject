@@ -1,12 +1,14 @@
 import json
 
 from django.contrib import messages
-from django.core.files.storage import FileSystemStorage
-from django.http import HttpResponse, JsonResponse
+from django.core.files.storage import default_storage
+from django.http import HttpResponse, HttpResponseForbidden, JsonResponse
 from django.shortcuts import (HttpResponseRedirect, get_object_or_404,redirect, render)
 from django.urls import reverse
 import logging
 from django.db import transaction
+from django.db.models import Count
+from django.db.models.functions import TruncDate
 from django.utils import timezone
 from datetime import timedelta
 
@@ -22,20 +24,26 @@ def staff_home(request):
     staff = get_object_or_404(Staff, admin=request.user)
     total_students = Student.objects.filter(course=staff.course).count()
     total_leave = LeaveReportStaff.objects.filter(staff=staff).count()
-    subjects = Subject.objects.filter(staff=staff)
-    total_subject = subjects.count()
-    attendance_list = Attendance.objects.filter(subject__in=subjects)
-    total_attendance = attendance_list.count()
-    attendance_list = []
-    subject_list = []
-    for subject in subjects:
-        attendance_count = Attendance.objects.filter(subject=subject).count()
-        subject_list.append(subject.name)
-        attendance_list.append(attendance_count)
+
+    # Was one query per subject for its attendance count; annotate() gets
+    # every subject and its count in a single query instead.
+    subjects = Subject.objects.filter(staff=staff).annotate(attendance_count=Count('attendance'))
+    total_subject = len(subjects)  # len(), not .count(): reuses the queryset already fetched below
+    subject_list = [s.name for s in subjects]
+    attendance_list = [s.attendance_count for s in subjects]
+    total_attendance = sum(attendance_list)
+
+    # Was 7 separate COUNT queries (one per day); group by day in one query.
     now = timezone.now()
     days = [now - timedelta(days=i) for i in range(6, -1, -1)]
     notif_labels = [d.strftime("%b %d") for d in days]
-    staff_notif_counts = [NotificationStaff.objects.filter(staff=staff, created_at__date=d.date()).count() for d in days]
+    day_dates = [d.date() for d in days]
+    notif_by_date = dict(
+        NotificationStaff.objects.filter(staff=staff, created_at__date__range=(day_dates[0], day_dates[-1]))
+        .annotate(day=TruncDate('created_at')).values_list('day')
+        .annotate(count=Count('id'))
+    )
+    staff_notif_counts = [notif_by_date.get(d, 0) for d in day_dates]
     recent_notifications = NotificationStaff.objects.filter(staff=staff).order_by('-created_at')[:10]
 
     context = {
@@ -400,9 +408,12 @@ def staff_take_attendance(request):
 
 def get_sections(request):
     """Return sections assigned to the given subject."""
+    staff = get_object_or_404(Staff, admin=request.user)
     subject_id = request.POST.get('subject')
     try:
         subject = get_object_or_404(Subject, id=subject_id)
+        if subject.staff_id != staff.id:
+            return HttpResponseForbidden("You do not teach this subject.")
         sections = subject.sections.all().order_by('name')
         section_data = []
         for section in sections:
@@ -415,11 +426,14 @@ def get_sections(request):
         return e
 
 def get_students(request):
+    staff = get_object_or_404(Staff, admin=request.user)
     subject_id = request.POST.get('subject')
     session_id = request.POST.get('session')
     section_id = request.POST.get('section')
     try:
         subject = get_object_or_404(Subject, id=subject_id)
+        if subject.staff_id != staff.id:
+            return HttpResponseForbidden("You do not teach this subject.")
         session = get_object_or_404(Session, id=session_id)
         # If a specific section is chosen, filter by it directly
         if section_id:
@@ -446,6 +460,7 @@ def get_students(request):
 
 
 def save_attendance(request):
+    staff = get_object_or_404(Staff, admin=request.user)
     student_data = request.POST.get('student_ids')
     date = request.POST.get('date')
     subject_id = request.POST.get('subject')
@@ -454,6 +469,8 @@ def save_attendance(request):
     try:
         session = get_object_or_404(Session, id=session_id)
         subject = get_object_or_404(Subject, id=subject_id)
+        if subject.staff_id != staff.id:
+            return HttpResponseForbidden("You do not teach this subject.")
         attendance = Attendance(session=session, subject=subject, date=date)
         attendance.save()
 
@@ -481,9 +498,12 @@ def staff_update_attendance(request):
 
 
 def get_student_attendance(request):
+    staff = get_object_or_404(Staff, admin=request.user)
     attendance_date_id = request.POST.get('attendance_date_id')
     try:
         date = get_object_or_404(Attendance, id=attendance_date_id)
+        if date.subject.staff_id != staff.id:
+            return HttpResponseForbidden("You do not teach this subject.")
         attendance_data = AttendanceReport.objects.filter(attendance=date)
         student_data = []
         for attendance in attendance_data:
@@ -497,11 +517,14 @@ def get_student_attendance(request):
 
 
 def update_attendance(request):
+    staff = get_object_or_404(Staff, admin=request.user)
     student_data = request.POST.get('student_ids')
     date = request.POST.get('date')
     students = json.loads(student_data)
     try:
         attendance = get_object_or_404(Attendance, id=date)
+        if attendance.subject.staff_id != staff.id:
+            return HttpResponseForbidden("You do not teach this subject.")
 
         for student_dict in students:
             student = get_object_or_404(
@@ -579,7 +602,7 @@ def staff_view_profile(request):
                 if password != None:
                     admin.set_password(password)
                 if passport != None:
-                    fs = FileSystemStorage()
+                    fs = default_storage
                     filename = fs.save(passport.name, passport)
                     passport_url = fs.url(filename)
                     admin.profile_pic = passport_url
@@ -643,6 +666,9 @@ def staff_add_result(request):
             see = request.POST.get('see')
             student = get_object_or_404(Student, id=student_id)
             subject = get_object_or_404(Subject, id=subject_id)
+            if subject.staff_id != staff.id:
+                messages.error(request, "You do not teach this subject.")
+                return render(request, "staff_template/staff_add_result.html", context)
             try:
                 data = StudentResult.objects.get(
                     student=student, subject=subject)
@@ -671,11 +697,14 @@ def staff_add_result(request):
 
 
 def fetch_student_result(request):
+    staff = get_object_or_404(Staff, admin=request.user)
     try:
         subject_id = request.POST.get('subject')
         student_id = request.POST.get('student')
         student = get_object_or_404(Student, id=student_id)
         subject = get_object_or_404(Subject, id=subject_id)
+        if subject.staff_id != staff.id:
+            return HttpResponse('False')
         result = StudentResult.objects.get(student=student, subject=subject)
         result_data = {
             'test1': result.test1,

@@ -1,4 +1,3 @@
-from django.test import TestCase
 from django.core.exceptions import ValidationError
 
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -14,9 +13,10 @@ from main_app.models import (
     TimetableEntry,
     StaffUnavailability,
 )
+from main_app.tests.base import MediaIsolatedTestCase
 
 
-class TimetableConflictTests(TestCase):
+class TimetableConflictTests(MediaIsolatedTestCase):
     def setUp(self):
         self.session = Session.objects.create(start_year="2024-01-01", end_year="2025-01-01")
         self.course = Course.objects.create(name="CSE")

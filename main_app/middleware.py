@@ -6,6 +6,18 @@ from django.shortcuts import redirect
 class LoginCheckMiddleWare(MiddlewareMixin):
     def process_view(self, request, view_func, view_args, view_kwargs):
         modulename = view_func.__module__
+        # The REST API (/api/...) authenticates via JWT, not the session
+        # cookie this middleware checks -- request.user is always
+        # AnonymousUser here for API calls (DRF's JWTAuthentication only
+        # runs later, inside the view itself), so without this exemption
+        # every unauthenticated-by-session API request would get redirected
+        # to the login page instead of DRF returning a proper 401/403 JSON
+        # response. A mobile client has no session cookie to begin with.
+        # Checked by path, not view module, since the token endpoints
+        # (rest_framework_simplejwt.views.TokenObtainPairView etc.) need the
+        # same exemption but live outside main_app.api.
+        if request.path.startswith('/api/'):
+            return None
         user = request.user # Who is the current user ?
         if user.is_authenticated:
             if user.user_type == '1': # Is it the HOD/Admin

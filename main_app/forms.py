@@ -3,6 +3,12 @@ from django.forms.widgets import DateInput, TextInput
 
 from .models import *
 from . import models
+from .validators import (
+    validate_fee_receipt,
+    validate_leave_attachment,
+    validate_note_file,
+    validate_profile_pic_size,
+)
 
 
 class FormSettings(forms.ModelForm):
@@ -23,7 +29,10 @@ class CustomUserForm(FormSettings):
     widget = {
         'password': forms.PasswordInput(),
     }
-    profile_pic = forms.ImageField()
+    # forms.ImageField already verifies (via Pillow) that the upload is a
+    # genuine, decodable image, regardless of its filename/extension. We add
+    # a size cap on top since that isn't checked by default.
+    profile_pic = forms.ImageField(validators=[validate_profile_pic_size])
 
     def __init__(self, *args, **kwargs):
         super(CustomUserForm, self).__init__(*args, **kwargs)
@@ -175,6 +184,8 @@ class FeedbackStaffForm(FormSettings):
 
 
 class LeaveReportStudentForm(FormSettings):
+    attachment = forms.FileField(required=False, validators=[validate_leave_attachment])
+
     def __init__(self, *args, **kwargs):
         super(LeaveReportStudentForm, self).__init__(*args, **kwargs)
 
@@ -428,6 +439,8 @@ class ProctorAssignmentForm(forms.ModelForm):
 
 
 class FeePaymentForm(forms.ModelForm):
+    receipt = forms.FileField(validators=[validate_fee_receipt])
+
     class Meta:
         model = models.FeePayment
         fields = ["session", "amount", "receipt"]
@@ -450,6 +463,8 @@ class AutoGenerateTimetableForm(forms.Form):
 
 # Notes upload form for staff
 class NoteUploadForm(forms.ModelForm):
+    file = forms.FileField(validators=[validate_note_file])
+
     class Meta:
         model = models.Note
         fields = ["title", "subject", "file"]

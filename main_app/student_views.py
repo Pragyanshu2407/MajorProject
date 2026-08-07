@@ -3,7 +3,7 @@ import math
 from datetime import datetime
 
 from django.contrib import messages
-from django.core.files.storage import FileSystemStorage
+from django.core.files.storage import default_storage
 from django.http import HttpResponse, JsonResponse
 from django.shortcuts import (HttpResponseRedirect, get_object_or_404,
                               redirect, render)
@@ -13,7 +13,8 @@ from .forms import *
 from .models import *
 from django.utils import timezone
 from datetime import timedelta
-from django.db.models import Q
+from django.db.models import Count, Q
+from django.db.models.functions import TruncDate
 
 
 def student_home(request):
@@ -27,23 +28,34 @@ def student_home(request):
     else:
         percent_present = math.floor((total_present/total_attendance) * 100)
         percent_absent = math.ceil(100 - percent_present)
-    subject_name = []
-    data_present = []
-    data_absent = []
-    subjects = Subject.objects.filter(courses=student.course)
-    for subject in subjects:
-        attendance = Attendance.objects.filter(subject=subject)
-        present_count = AttendanceReport.objects.filter(
-            attendance__in=attendance, status=True, student=student).count()
-        absent_count = AttendanceReport.objects.filter(
-            attendance__in=attendance, status=False, student=student).count()
-        subject_name.append(subject.name)
-        data_present.append(present_count)
-        data_absent.append(absent_count)
+
+    # Was 2 queries per subject (present/absent counts); conditional Count()
+    # annotations get every subject's breakdown in a single query.
+    subjects = Subject.objects.filter(courses=student.course).annotate(
+        present_count=Count(
+            'attendance__attendancereport',
+            filter=Q(attendance__attendancereport__student=student, attendance__attendancereport__status=True),
+        ),
+        absent_count=Count(
+            'attendance__attendancereport',
+            filter=Q(attendance__attendancereport__student=student, attendance__attendancereport__status=False),
+        ),
+    )
+    subject_name = [s.name for s in subjects]
+    data_present = [s.present_count for s in subjects]
+    data_absent = [s.absent_count for s in subjects]
+
+    # Was 7 separate COUNT queries (one per day); group by day in one query.
     now = timezone.now()
     days = [now - timedelta(days=i) for i in range(6, -1, -1)]
     notif_labels = [d.strftime("%b %d") for d in days]
-    notif_counts = [NotificationStudent.objects.filter(student=student, created_at__date=d.date()).count() for d in days]
+    day_dates = [d.date() for d in days]
+    notif_by_date = dict(
+        NotificationStudent.objects.filter(student=student, created_at__date__range=(day_dates[0], day_dates[-1]))
+        .annotate(day=TruncDate('created_at')).values_list('day')
+        .annotate(count=Count('id'))
+    )
+    notif_counts = [notif_by_date.get(d, 0) for d in day_dates]
     recent_notifications = NotificationStudent.objects.filter(student=student).order_by('-created_at')[:10]
 
     context = {
@@ -51,7 +63,6 @@ def student_home(request):
         'percent_present': percent_present,
         'percent_absent': percent_absent,
         'total_subject': total_subject,
-        'subjects': subjects,
         'data_present': data_present,
         'data_absent': data_absent,
         'data_name': subject_name,
@@ -240,7 +251,7 @@ def student_view_profile(request):
                 if password != None:
                     admin.set_password(password)
                 if passport != None:
-                    fs = FileSystemStorage()
+                    fs = default_storage
                     filename = fs.save(passport.name, passport)
                     passport_url = fs.url(filename)
                     admin.profile_pic = passport_url

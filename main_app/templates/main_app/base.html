@@ -175,6 +175,53 @@
     <script src="{% static 'dist/js/pages/dashboard.js'%} "></script>
     <!-- AdminLTE for demo purposes -->
     <script src="{% static 'dist/js/demo.js'%} "></script>
+    <!-- Real-time notifications (Django Channels) -->
+    <script>
+        (function () {
+            if (!window.WebSocket) {
+                return;
+            }
+            var scheme = window.location.protocol === 'https:' ? 'wss://' : 'ws://';
+            var reconnectDelayMs = 2000;
+
+            function showToast(data) {
+                var $container = $('#rt-notification-container');
+                if ($container.length === 0) {
+                    $container = $('<div id="rt-notification-container"></div>').css({
+                        position: 'fixed', top: '15px', right: '15px', zIndex: 99999, maxWidth: '320px'
+                    }).appendTo('body');
+                }
+                var $toast = $(
+                    '<div class="alert alert-info alert-dismissible shadow" role="alert">' +
+                    '<button type="button" class="close" data-dismiss="alert">&times;</button>' +
+                    '<strong></strong><div class="rt-notification-body"></div>' +
+                    '</div>'
+                );
+                $toast.find('strong').text(data.title || 'Notification');
+                $toast.find('.rt-notification-body').text(data.message || '');
+                $container.prepend($toast);
+                setTimeout(function () { $toast.alert('close'); }, 8000);
+            }
+
+            function connect() {
+                var socket = new WebSocket(scheme + window.location.host + '/ws/notifications/');
+                socket.onmessage = function (event) {
+                    try {
+                        showToast(JSON.parse(event.data));
+                    } catch (e) {
+                        // Ignore malformed payloads rather than throwing in the console.
+                    }
+                };
+                socket.onclose = function () {
+                    setTimeout(connect, reconnectDelayMs);
+                };
+                socket.onerror = function () {
+                    socket.close();
+                };
+            }
+            connect();
+        })();
+    </script>
     {% block custom_js %}
 
     {% endblock custom_js %}

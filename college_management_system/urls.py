@@ -22,4 +22,11 @@ urlpatterns = [
     path("", include('main_app.urls')),
     path("accounts/", include("django.contrib.auth.urls")),
     path('admin/', admin.site.urls),
+    # Background job queue dashboard (queued/failed jobs, retry, etc.).
+    # Gated by @staff_member_required same as /admin/.
+    path('django-rq/', include('django_rq.urls')),
+    # REST API for mobile clients. <str:version> feeds DRF's
+    # URLPathVersioning (see REST_FRAMEWORK settings) -- currently only
+    # "v1" is in ALLOWED_VERSIONS.
+    path('api/<str:version>/', include('main_app.api.urls')),
 ] + static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT) + static(settings.STATIC_URL, document_root=settings.STATIC_ROOT)

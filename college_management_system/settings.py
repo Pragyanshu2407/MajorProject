@@ -10,6 +10,8 @@ For the full list of settings and their values, see
 https://docs.djangoproject.com/en/3.1/ref/settings/
 """
 
+from datetime import timedelta
+
 import dj_database_url
 import environ
 import os
@@ -43,6 +45,12 @@ ALLOWED_HOSTS = env.list('ALLOWED_HOSTS', default=['localhost', '127.0.0.1'])
 # Application definition
 
 INSTALLED_APPS = [
+    # channels must come before django.contrib.staticfiles: Django's
+    # management-command lookup lets earlier apps in this list override
+    # later ones, and channels needs to win over staticfiles' `runserver`
+    # to make `manage.py runserver` serve WebSockets during local dev.
+    'channels',
+
     # Django Apps
     'django.contrib.admin',
     'django.contrib.auth',
@@ -53,6 +61,12 @@ INSTALLED_APPS = [
 
     # My Apps
     'main_app.apps.MainAppConfig',
+
+    # Third Party Apps
+    'axes',
+    'django_rq',
+    'rest_framework',
+    'django_filters',
 ]
 
 MIDDLEWARE = [
@@ -69,6 +83,10 @@ MIDDLEWARE = [
 
     # My Middleware
     'main_app.middleware.LoginCheckMiddleWare',
+
+    # django-axes must be last: it converts a locked-out response flagged
+    # by AxesBackend (see AUTHENTICATION_BACKENDS below) into a 403.
+    'axes.middleware.AxesMiddleware',
 ]
 
 ROOT_URLCONF = 'college_management_system.urls'
@@ -161,14 +179,79 @@ MEDIA_URL = '/media/'
 
 STATIC_ROOT = os.path.join(BASE_DIR, 'static')
 MEDIA_ROOT = os.path.join(BASE_DIR, 'media')
+
+# --- Media storage (local / S3 / GCS) ---
+# MEDIA_STORAGE_BACKEND=local (default): Django's normal FileSystemStorage,
+#   serving uploads from MEDIA_ROOT/MEDIA_URL above -- zero extra setup.
+# MEDIA_STORAGE_BACKEND=s3: requires AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY,
+#   AWS_STORAGE_BUCKET_NAME (boto3 must be installed: pip install boto3).
+# MEDIA_STORAGE_BACKEND=gcs: requires GS_BUCKET_NAME, GS_PROJECT_ID, and
+#   GOOGLE_APPLICATION_CREDENTIALS pointing at a service-account JSON file
+#   (google-cloud-storage must be installed: pip install google-cloud-storage).
+#
+# NOTE on AWS_QUERYSTRING_AUTH / GS_QUERYSTRING_AUTH = False: some views in
+# this app (profile picture upload in hod_views.py/staff_views.py/student_views.py)
+# save the storage backend's .url(name) directly into a model field and reuse
+# it indefinitely, rather than deriving the URL fresh on every render via
+# FieldFile.url. A signed/expiring URL would go stale; a stable public URL
+# (querystring auth off, public-read ACL) is required for that existing
+# pattern to keep working under S3/GCS the same way it does locally.
+MEDIA_STORAGE_BACKEND = env('MEDIA_STORAGE_BACKEND', default='local')
+
+if MEDIA_STORAGE_BACKEND == 's3':
+    DEFAULT_FILE_STORAGE = 'storages.backends.s3boto3.S3Boto3Storage'
+    AWS_ACCESS_KEY_ID = env('AWS_ACCESS_KEY_ID', default='')
+    AWS_SECRET_ACCESS_KEY = env('AWS_SECRET_ACCESS_KEY', default='')
+    AWS_STORAGE_BUCKET_NAME = env('AWS_STORAGE_BUCKET_NAME', default='')
+    AWS_S3_REGION_NAME = env('AWS_S3_REGION_NAME', default='us-east-1')
+    AWS_S3_ENDPOINT_URL = env('AWS_S3_ENDPOINT_URL', default=None)  # for S3-compatible services / local testing
+    AWS_S3_CUSTOM_DOMAIN = env('AWS_S3_CUSTOM_DOMAIN', default=None)  # optional CDN/custom domain
+    AWS_DEFAULT_ACL = 'public-read'
+    AWS_QUERYSTRING_AUTH = False
+    AWS_S3_FILE_OVERWRITE = False
+    AWS_LOCATION = 'media'
+elif MEDIA_STORAGE_BACKEND == 'gcs':
+    DEFAULT_FILE_STORAGE = 'storages.backends.gcloud.GoogleCloudStorage'
+    GS_BUCKET_NAME = env('GS_BUCKET_NAME', default='')
+    GS_PROJECT_ID = env('GS_PROJECT_ID', default='')
+    GS_DEFAULT_ACL = 'publicRead'
+    GS_QUERYSTRING_AUTH = False
+    GS_FILE_OVERWRITE = False
+    GS_LOCATION = 'media'
+# else: MEDIA_STORAGE_BACKEND == 'local' -- Django's default FileSystemStorage
+# via MEDIA_ROOT/MEDIA_URL above, unchanged.
+
 AUTH_USER_MODEL = 'main_app.CustomUser'
-AUTHENTICATION_BACKENDS = ['main_app.EmailBackend.EmailBackend']
+# AxesBackend must be first: it checks lockout status before any real
+# authentication backend runs, and blocks the attempt if the caller is locked out.
+AUTHENTICATION_BACKENDS = [
+    'axes.backends.AxesBackend',
+    'main_app.EmailBackend.EmailBackend',
+]
 TIME_ZONE = 'Asia/Kolkata'
 
-# EMAIL_BACKEND = 'django.core.mail.backends.filebased.EmailBackend'
+# --- Login rate limiting / brute-force protection (django-axes) ---
+# NOTE: doLogin (main_app/views.py) calls authenticate(request, username=<email>, password=...) --
+# it passes the email value under the "username" kwarg (Django's authenticate() convention), so
+# AXES_USERNAME_FORM_FIELD must stay "username" (the default). Axes uses this same key both to
+# check lockouts (AxesBackend) and to record failures (via the user_login_failed signal, whose
+# payload is built from that same "username" kwarg). Changing it to "email" desyncs the two paths:
+# failures get filed under a key the pre-check never looks at, so lockout silently stops working.
+AXES_FAILURE_LIMIT = env.int('AXES_FAILURE_LIMIT', default=5)
+# Lock out on the (username, IP) combination rather than IP alone, so one
+# attacker can't lock out every user behind a shared/NAT'd IP, while still
+# stopping repeated attempts against a single account.
+AXES_LOCK_OUT_BY_COMBINATION_USER_AND_IP = True
+AXES_COOLOFF_TIME = timedelta(minutes=env.int('AXES_COOLOFF_MINUTES', default=30))
+AXES_RESET_ON_SUCCESS = True
+
 # EMAIL_FILE_PATH = os.path.join(BASE_DIR, "sent_mails")
 
-EMAIL_BACKEND = 'django.core.mail.backends.smtp.EmailBackend'
+# Sends via django_rq in the background instead of blocking the request on
+# an SMTP round-trip; falls back to sending inline if no worker/Redis is
+# available (see main_app/email_backend.py). The real SMTP settings below
+# are still used -- only *when* the send happens changes, not how.
+EMAIL_BACKEND = 'main_app.email_backend.AsyncEmailBackend'
 EMAIL_HOST = env('EMAIL_HOST', default='smtp.gmail.com')
 EMAIL_PORT = env.int('EMAIL_PORT', default=587)
 EMAIL_USE_TLS = env.bool('EMAIL_USE_TLS', default=True)
@@ -177,9 +260,151 @@ EMAIL_HOST_USER = env('EMAIL_HOST_USER', default='')
 EMAIL_HOST_PASSWORD = env('EMAIL_HOST_PASSWORD', default='')
 DEFAULT_FROM_EMAIL = env('DEFAULT_FROM_EMAIL', default=EMAIL_HOST_USER)
 
+# Firebase Cloud Messaging server key, used by main_app/tasks.py to push
+# notifications to students/staff in the background. Was previously
+# hardcoded directly in hod_views.py -- moved out since it's a live credential.
+FCM_SERVER_KEY = env('FCM_SERVER_KEY', default='')
+
 STATICFILES_STORAGE = 'whitenoise.storage.CompressedManifestStaticFilesStorage'
 
-# Only apply dj_database_url when not using MongoDB
+# Only apply dj_database_url when not using MongoDB.
+# Set DATABASE_URL to switch from SQLite to Postgres (or anything
+# dj-database-url understands), e.g.:
+#   postgres://cms_app:PASSWORD@localhost:5432/college_management_system
+# Falls back to the SQLite config above when DATABASE_URL is unset, so local
+# dev with no .env changes keeps working unchanged.
+# DATABASE_SSL_REQUIRE=True enforces SSL on the connection -- turn this on for
+# managed Postgres (Render/Heroku/RDS/etc.) in production; leave off for local dev.
 if not MONGODB_URI:
-    prod_db = dj_database_url.config(conn_max_age=500)
+    prod_db = dj_database_url.config(
+        conn_max_age=500,
+        ssl_require=env.bool('DATABASE_SSL_REQUIRE', default=False),
+    )
     DATABASES['default'].update(prod_db)
+
+# --- Redis-backed subsystems (caching, background tasks, real-time notifications) ---
+# All three can share one Redis *server* via REDIS_URL while staying in
+# separate logical DBs, so e.g. clearing the cache can never touch queued
+# jobs or channel-layer data. _redis_url_with_db() swaps in the right DB
+# index; RQ_REDIS_URL / CHANNEL_REDIS_URL can still override independently
+# (e.g. to point a subsystem at a completely different Redis instance).
+REDIS_URL = env('REDIS_URL', default=None)
+
+
+def _redis_url_with_db(url, db):
+    from urllib.parse import urlsplit, urlunsplit
+    parts = urlsplit(url)
+    return urlunsplit((parts.scheme, parts.netloc, '/%d' % db, parts.query, parts.fragment))
+
+
+# Caching: DB 1. Falls back to Django's in-process LocMemCache when
+# REDIS_URL is unset, so local dev with no Redis running still works.
+if REDIS_URL:
+    CACHES = {
+        'default': {
+            'BACKEND': 'django_redis.cache.RedisCache',
+            'LOCATION': _redis_url_with_db(REDIS_URL, 1),
+            'OPTIONS': {
+                'CLIENT_CLASS': 'django_redis.client.DefaultClient',
+            },
+        }
+    }
+else:
+    CACHES = {
+        'default': {
+            'BACKEND': 'django.core.cache.backends.locmem.LocMemCache',
+        }
+    }
+
+# How long the admin dashboard's aggregate stats stay cached (seconds).
+CACHE_DASHBOARD_TIMEOUT = env.int('CACHE_DASHBOARD_TIMEOUT', default=300)
+
+# --- Background tasks (django-rq): DB 0 ---
+# Run a worker to process jobs: `python manage.py rqworker default`.
+# If no worker/Redis is reachable, main_app/tasks.py falls back to running
+# jobs inline (see enqueue_or_run), so local dev works without a worker too.
+RQ_QUEUES = {
+    'default': {
+        'URL': env('RQ_REDIS_URL', default=(
+            _redis_url_with_db(REDIS_URL, 0) if REDIS_URL else 'redis://127.0.0.1:6379/0'
+        )),
+        'DEFAULT_TIMEOUT': 30,
+    },
+}
+
+# --- Real-time notifications (Django Channels): DB 2 ---
+# Serves both HTTP and WebSocket through the same ASGI app -- see asgi.py.
+ASGI_APPLICATION = 'college_management_system.asgi.application'
+
+# Falls back to Channels' in-process layer when Redis isn't configured, so
+# local dev with no Redis still works -- with the caveat that the in-memory
+# layer only delivers messages within a single process (fine for
+# `runserver`, not once there's more than one worker process in production,
+# which is why REDIS_URL/CHANNEL_REDIS_URL matters there).
+CHANNEL_REDIS_URL = env('CHANNEL_REDIS_URL', default=(
+    _redis_url_with_db(REDIS_URL, 2) if REDIS_URL else None
+))
+if CHANNEL_REDIS_URL:
+    CHANNEL_LAYERS = {
+        'default': {
+            'BACKEND': 'channels_redis.core.RedisChannelLayer',
+            'CONFIG': {
+                'hosts': [CHANNEL_REDIS_URL],
+            },
+        },
+    }
+else:
+    CHANNEL_LAYERS = {
+        'default': {
+            'BACKEND': 'channels.layers.InMemoryChannelLayer',
+        },
+    }
+
+# --- REST API (mobile clients) ---
+# JWT, not session/cookie auth: the API is meant for a separate mobile app,
+# which has no shared cookie jar with the browser session the rest of this
+# app uses. JWT logins go through Django's normal authenticate() (see
+# TokenObtainPairView below), so they get the same django-axes brute-force
+# protection as the website's own login for free.
+REST_FRAMEWORK = {
+    'DEFAULT_AUTHENTICATION_CLASSES': (
+        'rest_framework_simplejwt.authentication.JWTAuthentication',
+    ),
+    'DEFAULT_PERMISSION_CLASSES': (
+        'rest_framework.permissions.IsAuthenticated',
+    ),
+    'DEFAULT_FILTER_BACKENDS': (
+        'django_filters.rest_framework.DjangoFilterBackend',
+    ),
+    'DEFAULT_PAGINATION_CLASS': 'rest_framework.pagination.PageNumberPagination',
+    'PAGE_SIZE': env.int('API_PAGE_SIZE', default=20),
+    'DEFAULT_VERSIONING_CLASS': 'rest_framework.versioning.URLPathVersioning',
+    'ALLOWED_VERSIONS': ['v1'],
+    'DEFAULT_VERSION': 'v1',
+}
+
+SIMPLE_JWT = {
+    'ACCESS_TOKEN_LIFETIME': timedelta(minutes=env.int('JWT_ACCESS_TOKEN_MINUTES', default=30)),
+    'REFRESH_TOKEN_LIFETIME': timedelta(days=env.int('JWT_REFRESH_TOKEN_DAYS', default=7)),
+    'AUTH_HEADER_TYPES': ('Bearer',),
+    'USER_ID_FIELD': 'id',
+    'USER_ID_CLAIM': 'user_id',
+}
+
+LOGGING = {
+    'version': 1,
+    'disable_existing_loggers': False,
+    'handlers': {
+        'console': {
+            'class': 'logging.StreamHandler',
+        },
+    },
+    'loggers': {
+        # Failed/locked-out login attempts from django-axes.
+        'axes': {
+            'handlers': ['console'],
+            'level': 'INFO',
+            'propagate': False,
+        },
+    },
+}
