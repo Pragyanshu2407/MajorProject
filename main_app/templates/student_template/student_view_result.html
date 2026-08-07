@@ -1,0 +1,53 @@
+{% extends 'main_app/base.html' %}
+{% load static %}
+{% block page_title %}{{ page_title }}{% endblock page_title %}
+
+{% block content %}
+<section class="content">
+  <div class="container-fluid">
+    <div class="row">
+      <div class="col-md-12">
+        <div class="card card-dark">
+          <div class="card-header">
+            <h3 class="card-title">My Results</h3>
+          </div>
+          <div class="card-body table-responsive p-0">
+            <table class="table table-hover">
+              <thead>
+                <tr>
+                  <th>#</th>
+                  <th>Subject</th>
+                  <th>Test 1</th>
+                  <th>Test 2</th>
+                  <th>Quiz</th>
+                  <th>Experiential</th>
+                  <th>SEE</th>
+                  <th>Total</th>
+                  <th>Updated</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for r in results %}
+                <tr>
+                  <td>{{ forloop.counter }}</td>
+                  <td>{{ r.subject.name }}</td>
+                  <td>{{ r.test1 }}</td>
+                  <td>{{ r.test2 }}</td>
+                  <td>{{ r.quiz }}</td>
+                  <td>{{ r.experiential }}</td>
+                  <td>{{ r.see }}</td>
+                  <td>{{ r.test1|add:r.test2|add:r.quiz|add:r.experiential|add:r.see }}</td>
+                  <td>{{ r.updated_at }}</td>
+                </tr>
+                {% empty %}
+                <tr><td colspan="6" class="text-muted">No results yet.</td></tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+{% endblock content %}

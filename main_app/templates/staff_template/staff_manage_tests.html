@@ -1,0 +1,63 @@
+{% extends 'main_app/base.html' %}
+{% load static %}
+{% block page_title %}{{page_title}}{% endblock page_title %}
+
+{% block content %}
+<section class="content">
+    <div class="container-fluid">
+        <div class="row">
+            <div class="col-md-12">
+                <div class="card card-dark">
+                    <div class="card-header">
+                        <h3 class="card-title">Create MCQ Test</h3>
+                    </div>
+                    {% include "main_app/form_template.html" with messages=messages form=form button_text="Create Test" %}
+                </div>
+
+                <div class="card card-dark">
+                    <div class="card-header">
+                        <h3 class="card-title">My Tests</h3>
+                    </div>
+                    <div class="table p-2">
+                        <table class="table table-bordered">
+                            <tr>
+                                <th>#</th>
+                                <th>Title</th>
+                                <th>Subject</th>
+                                <th>Scheduled At</th>
+                                <th>Status</th>
+                                <th>Created</th>
+                                <th>Actions</th>
+                            </tr>
+                            {% for t in tests %}
+                            <tr>
+                                <td>{{ forloop.counter }}</td>
+                                <td>{{ t.title }}</td>
+                                <td>{{ t.subject.name }}</td>
+                                <td>{% if t.scheduled_at %}{{ t.scheduled_at }}{% else %}-{% endif %}</td>
+                                <td>{% if t.is_active %}<span class="badge badge-success">Active</span>{% else %}<span class="badge badge-secondary">Inactive</span>{% endif %}</td>
+                                <td>{{ t.created_at }}</td>
+                                <td>
+                                    <a href="{% url 'staff_add_question' t.id %}" class="btn btn-sm btn-dark">Add Questions</a>
+                                    <form action="{% url 'staff_toggle_test_active' t.id %}" method="post" style="display:inline-block;">
+                                        {% csrf_token %}
+                                        {% if t.is_active %}
+                                        <button type="submit" class="btn btn-sm btn-secondary" title="Disable Quiz">Disable</button>
+                                        {% else %}
+                                        <button type="submit" class="btn btn-sm btn-success" title="Enable Quiz">Enable</button>
+                                        {% endif %}
+                                    </form>
+                                </td>
+                            </tr>
+                            {% empty %}
+                            <tr><td colspan="6">No tests yet.</td></tr>
+                            {% endfor %}
+                        </table>
+                    </div>
+                </div>
+
+            </div>
+        </div>
+    </div>
+</section>
+{% endblock content %}

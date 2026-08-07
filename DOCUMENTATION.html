@@ -1,0 +1,665 @@
+<!DOCTYPE html>
+<html>
+<head>
+<title>DOCUMENTATION.md</title>
+<meta http-equiv="Content-type" content="text/html;charset=UTF-8">
+
+<style>
+/* https://github.com/microsoft/vscode/blob/master/extensions/markdown-language-features/media/markdown.css */
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+body {
+	font-family: var(--vscode-markdown-font-family, -apple-system, BlinkMacSystemFont, "Segoe WPC", "Segoe UI", "Ubuntu", "Droid Sans", sans-serif);
+	font-size: var(--vscode-markdown-font-size, 14px);
+	padding: 0 26px;
+	line-height: var(--vscode-markdown-line-height, 22px);
+	word-wrap: break-word;
+}
+
+#code-csp-warning {
+	position: fixed;
+	top: 0;
+	right: 0;
+	color: white;
+	margin: 16px;
+	text-align: center;
+	font-size: 12px;
+	font-family: sans-serif;
+	background-color:#444444;
+	cursor: pointer;
+	padding: 6px;
+	box-shadow: 1px 1px 1px rgba(0,0,0,.25);
+}
+
+#code-csp-warning:hover {
+	text-decoration: none;
+	background-color:#007acc;
+	box-shadow: 2px 2px 2px rgba(0,0,0,.25);
+}
+
+body.scrollBeyondLastLine {
+	margin-bottom: calc(100vh - 22px);
+}
+
+body.showEditorSelection .code-line {
+	position: relative;
+}
+
+body.showEditorSelection .code-active-line:before,
+body.showEditorSelection .code-line:hover:before {
+	content: "";
+	display: block;
+	position: absolute;
+	top: 0;
+	left: -12px;
+	height: 100%;
+}
+
+body.showEditorSelection li.code-active-line:before,
+body.showEditorSelection li.code-line:hover:before {
+	left: -30px;
+}
+
+.vscode-light.showEditorSelection .code-active-line:before {
+	border-left: 3px solid rgba(0, 0, 0, 0.15);
+}
+
+.vscode-light.showEditorSelection .code-line:hover:before {
+	border-left: 3px solid rgba(0, 0, 0, 0.40);
+}
+
+.vscode-light.showEditorSelection .code-line .code-line:hover:before {
+	border-left: none;
+}
+
+.vscode-dark.showEditorSelection .code-active-line:before {
+	border-left: 3px solid rgba(255, 255, 255, 0.4);
+}
+
+.vscode-dark.showEditorSelection .code-line:hover:before {
+	border-left: 3px solid rgba(255, 255, 255, 0.60);
+}
+
+.vscode-dark.showEditorSelection .code-line .code-line:hover:before {
+	border-left: none;
+}
+
+.vscode-high-contrast.showEditorSelection .code-active-line:before {
+	border-left: 3px solid rgba(255, 160, 0, 0.7);
+}
+
+.vscode-high-contrast.showEditorSelection .code-line:hover:before {
+	border-left: 3px solid rgba(255, 160, 0, 1);
+}
+
+.vscode-high-contrast.showEditorSelection .code-line .code-line:hover:before {
+	border-left: none;
+}
+
+img {
+	max-width: 100%;
+	max-height: 100%;
+}
+
+a {
+	text-decoration: none;
+}
+
+a:hover {
+	text-decoration: underline;
+}
+
+a:focus,
+input:focus,
+select:focus,
+textarea:focus {
+	outline: 1px solid -webkit-focus-ring-color;
+	outline-offset: -1px;
+}
+
+hr {
+	border: 0;
+	height: 2px;
+	border-bottom: 2px solid;
+}
+
+h1 {
+	padding-bottom: 0.3em;
+	line-height: 1.2;
+	border-bottom-width: 1px;
+	border-bottom-style: solid;
+}
+
+h1, h2, h3 {
+	font-weight: normal;
+}
+
+table {
+	border-collapse: collapse;
+}
+
+table > thead > tr > th {
+	text-align: left;
+	border-bottom: 1px solid;
+}
+
+table > thead > tr > th,
+table > thead > tr > td,
+table > tbody > tr > th,
+table > tbody > tr > td {
+	padding: 5px 10px;
+}
+
+table > tbody > tr + tr > td {
+	border-top: 1px solid;
+}
+
+blockquote {
+	margin: 0 7px 0 5px;
+	padding: 0 16px 0 10px;
+	border-left-width: 5px;
+	border-left-style: solid;
+}
+
+code {
+	font-family: Menlo, Monaco, Consolas, "Droid Sans Mono", "Courier New", monospace, "Droid Sans Fallback";
+	font-size: 1em;
+	line-height: 1.357em;
+}
+
+body.wordWrap pre {
+	white-space: pre-wrap;
+}
+
+pre:not(.hljs),
+pre.hljs code > div {
+	padding: 16px;
+	border-radius: 3px;
+	overflow: auto;
+}
+
+pre code {
+	color: var(--vscode-editor-foreground);
+	tab-size: 4;
+}
+
+/** Theming */
+
+.vscode-light pre {
+	background-color: rgba(220, 220, 220, 0.4);
+}
+
+.vscode-dark pre {
+	background-color: rgba(10, 10, 10, 0.4);
+}
+
+.vscode-high-contrast pre {
+	background-color: rgb(0, 0, 0);
+}
+
+.vscode-high-contrast h1 {
+	border-color: rgb(0, 0, 0);
+}
+
+.vscode-light table > thead > tr > th {
+	border-color: rgba(0, 0, 0, 0.69);
+}
+
+.vscode-dark table > thead > tr > th {
+	border-color: rgba(255, 255, 255, 0.69);
+}
+
+.vscode-light h1,
+.vscode-light hr,
+.vscode-light table > tbody > tr + tr > td {
+	border-color: rgba(0, 0, 0, 0.18);
+}
+
+.vscode-dark h1,
+.vscode-dark hr,
+.vscode-dark table > tbody > tr + tr > td {
+	border-color: rgba(255, 255, 255, 0.18);
+}
+
+</style>
+
+<style>
+/* Tomorrow Theme */
+/* http://jmblog.github.com/color-themes-for-google-code-highlightjs */
+/* Original theme - https://github.com/chriskempson/tomorrow-theme */
+
+/* Tomorrow Comment */
+.hljs-comment,
+.hljs-quote {
+	color: #8e908c;
+}
+
+/* Tomorrow Red */
+.hljs-variable,
+.hljs-template-variable,
+.hljs-tag,
+.hljs-name,
+.hljs-selector-id,
+.hljs-selector-class,
+.hljs-regexp,
+.hljs-deletion {
+	color: #c82829;
+}
+
+/* Tomorrow Orange */
+.hljs-number,
+.hljs-built_in,
+.hljs-builtin-name,
+.hljs-literal,
+.hljs-type,
+.hljs-params,
+.hljs-meta,
+.hljs-link {
+	color: #f5871f;
+}
+
+/* Tomorrow Yellow */
+.hljs-attribute {
+	color: #eab700;
+}
+
+/* Tomorrow Green */
+.hljs-string,
+.hljs-symbol,
+.hljs-bullet,
+.hljs-addition {
+	color: #718c00;
+}
+
+/* Tomorrow Blue */
+.hljs-title,
+.hljs-section {
+	color: #4271ae;
+}
+
+/* Tomorrow Purple */
+.hljs-keyword,
+.hljs-selector-tag {
+	color: #8959a8;
+}
+
+.hljs {
+	display: block;
+	overflow-x: auto;
+	color: #4d4d4c;
+	padding: 0.5em;
+}
+
+.hljs-emphasis {
+	font-style: italic;
+}
+
+.hljs-strong {
+	font-weight: bold;
+}
+</style>
+
+<style>
+/*
+ * Markdown PDF CSS
+ */
+
+ body {
+	font-family: -apple-system, BlinkMacSystemFont, "Segoe WPC", "Segoe UI", "Ubuntu", "Droid Sans", sans-serif, "Meiryo";
+	padding: 0 12px;
+}
+
+pre {
+	background-color: #f8f8f8;
+	border: 1px solid #cccccc;
+	border-radius: 3px;
+	overflow-x: auto;
+	white-space: pre-wrap;
+	overflow-wrap: break-word;
+}
+
+pre:not(.hljs) {
+	padding: 23px;
+	line-height: 19px;
+}
+
+blockquote {
+	background: rgba(127, 127, 127, 0.1);
+	border-color: rgba(0, 122, 204, 0.5);
+}
+
+.emoji {
+	height: 1.4em;
+}
+
+code {
+	font-size: 14px;
+	line-height: 19px;
+}
+
+/* for inline code */
+:not(pre):not(.hljs) > code {
+	color: #C9AE75; /* Change the old color so it seems less like an error */
+	font-size: inherit;
+}
+
+/* Page Break : use <div class="page"/> to insert page break
+-------------------------------------------------------- */
+.page {
+	page-break-after: always;
+}
+
+</style>
+
+<script src="https://unpkg.com/mermaid/dist/mermaid.min.js"></script>
+</head>
+<body>
+  <script>
+    mermaid.initialize({
+      startOnLoad: true,
+      theme: document.body.classList.contains('vscode-dark') || document.body.classList.contains('vscode-high-contrast')
+          ? 'dark'
+          : 'default'
+    });
+  </script>
+<h1 id="college-management-system---comprehensive-django-documentation">College Management System - Comprehensive Django Documentation</h1>
+<h2 id="table-of-contents">Table of Contents</h2>
+<ol>
+<li><a href="#1-project-overview">Project Overview</a></li>
+<li><a href="#2-initialization--setup">Initialization &amp; Setup</a></li>
+<li><a href="#3-architecture-design">Architecture Design</a></li>
+<li><a href="#4-database-models">Database Models</a></li>
+<li><a href="#5-views--logic">Views &amp; Logic</a></li>
+<li><a href="#6-url-routing">URL Routing</a></li>
+<li><a href="#7-templates--ui">Templates &amp; UI</a></li>
+<li><a href="#8-forms--validation">Forms &amp; Validation</a></li>
+<li><a href="#9-authentication--permissions">Authentication &amp; Permissions</a></li>
+<li><a href="#10-middleware">Middleware</a></li>
+<li><a href="#11-timetable-generation-algorithm">Timetable Generation Algorithm</a></li>
+<li><a href="#12-deployment--database-configuration">Deployment &amp; Database Configuration</a></li>
+<li><a href="#13-interview-preparation">Interview Preparation</a></li>
+<li><a href="#14-qa-and-practical-exercises">Q&amp;A and Practical Exercises</a></li>
+</ol>
+<hr>
+<h2 id="1-project-overview">1. Project Overview</h2>
+<p>The <strong>College Management System (CMS)</strong> is a comprehensive web application built with <strong>Django</strong> designed to manage the daily operations of an educational institution. It supports three primary user roles:</p>
+<ul>
+<li><strong>Admin (HOD)</strong>: Manages staff, students, courses, subjects, sessions, and timetables.</li>
+<li><strong>Staff</strong>: Manages attendance, results, study materials, leave applications, and views their schedule.</li>
+<li><strong>Student</strong>: Views attendance, results, timetables, fees, and applies for leave.</li>
+</ul>
+<p>The system features automated timetable generation, attendance tracking, result management, and notification systems.</p>
+<hr>
+<h2 id="2-initialization--setup">2. Initialization &amp; Setup</h2>
+<h3 id="prerequisites">Prerequisites</h3>
+<ul>
+<li>Python 3.8+</li>
+<li>Django 3.1+</li>
+<li>Virtual Environment (recommended)</li>
+</ul>
+<h3 id="installation-steps">Installation Steps</h3>
+<ol>
+<li>
+<p><strong>Clone the Repository</strong></p>
+<pre class="hljs"><code><div>git <span class="hljs-built_in">clone</span> &lt;repository_url&gt;
+<span class="hljs-built_in">cd</span> minor_project
+</div></code></pre>
+</li>
+<li>
+<p><strong>Create and Activate Virtual Environment</strong></p>
+<pre class="hljs"><code><div>python -m venv venv
+<span class="hljs-comment"># Windows</span>
+venv\Scripts\activate
+<span class="hljs-comment"># macOS/Linux</span>
+<span class="hljs-built_in">source</span> venv/bin/activate
+</div></code></pre>
+</li>
+<li>
+<p><strong>Install Dependencies</strong></p>
+<pre class="hljs"><code><div>pip install -r requirements.txt
+</div></code></pre>
+<p><em>Key dependencies: <code>Django</code>, <code>Pillow</code> (for images), <code>djongo</code> (for MongoDB support).</em></p>
+</li>
+<li>
+<p><strong>Database Migrations</strong></p>
+<pre class="hljs"><code><div>python manage.py makemigrations
+python manage.py migrate
+</div></code></pre>
+</li>
+<li>
+<p><strong>Create Superuser (Admin)</strong></p>
+<pre class="hljs"><code><div>python manage.py createsuperuser
+</div></code></pre>
+</li>
+<li>
+<p><strong>Run Development Server</strong></p>
+<pre class="hljs"><code><div>python manage.py runserver
+</div></code></pre>
+</li>
+</ol>
+<hr>
+<h2 id="3-architecture-design">3. Architecture Design</h2>
+<p>The project follows the standard <strong>Django MVT (Model-View-Template)</strong> architecture, but organizes views by user role for better maintainability.</p>
+<h3 id="directory-structure">Directory Structure</h3>
+<pre class="hljs"><code><div>minor_project/
+├── college_management_system/  # Project Configuration
+│   ├── settings.py             # Global settings (DB, Apps, Middleware)
+│   ├── urls.py                 # Main URL routing
+│   ├── wsgi.py                 # WSGI config for deployment
+│   └── asgi.py                 # ASGI config
+├── main_app/                   # Main Application
+│   ├── models.py               # Database Models
+│   ├── forms.py                # Form definitions
+│   ├── views.py                # Common views (Login/Logout)
+│   ├── hod_views.py            # Admin-specific logic
+│   ├── staff_views.py          # Staff-specific logic
+│   ├── student_views.py        # Student-specific logic
+│   ├── urls.py                 # App-level routing
+│   ├── middleware.py           # Custom Middleware
+│   └── scheduling.py           # Timetable algorithm
+├── templates/                  # HTML Templates
+└── static/                     # CSS, JS, Images
+</div></code></pre>
+<hr>
+<h2 id="4-database-models">4. Database Models</h2>
+<p>Defined in <code>main_app/models.py</code>.</p>
+<h3 id="user-model-customuser">User Model (<code>CustomUser</code>)</h3>
+<p>Inherits from <code>AbstractUser</code>. Replaces <code>username</code> with <code>email</code> for authentication.</p>
+<pre class="hljs"><code><div><span class="hljs-class"><span class="hljs-keyword">class</span> <span class="hljs-title">CustomUser</span><span class="hljs-params">(AbstractUser)</span>:</span>
+    USER_TYPE = ((<span class="hljs-number">1</span>, <span class="hljs-string">"HOD"</span>), (<span class="hljs-number">2</span>, <span class="hljs-string">"Staff"</span>), (<span class="hljs-number">3</span>, <span class="hljs-string">"Student"</span>))
+    email = models.EmailField(unique=<span class="hljs-literal">True</span>)
+    user_type = models.CharField(default=<span class="hljs-number">1</span>, choices=USER_TYPE, max_length=<span class="hljs-number">1</span>)
+    <span class="hljs-comment"># ... profile_pic, gender, address</span>
+</div></code></pre>
+<h3 id="core-entities">Core Entities</h3>
+<ul>
+<li><strong>Course</strong>: Represents a degree program (e.g., B.Tech, MBA).</li>
+<li><strong>Subject</strong>: Linked to a <code>Staff</code> and <code>Course</code>. Has <code>credits</code> for scheduling.</li>
+<li><strong>Session</strong>: Academic years (e.g., 2023-2024).</li>
+<li><strong>Staff</strong> &amp; <strong>Student</strong>: Linked to <code>CustomUser</code> via OneToOneField.</li>
+</ul>
+<h3 id="timetable-models">Timetable Models</h3>
+<ul>
+<li><strong>Room</strong>: Classrooms with capacity.</li>
+<li><strong>TimetableEntry</strong>: The core scheduling unit.</li>
+</ul>
+<pre class="hljs"><code><div><span class="hljs-class"><span class="hljs-keyword">class</span> <span class="hljs-title">TimetableEntry</span><span class="hljs-params">(models.Model)</span>:</span>
+    session = models.ForeignKey(Session, ...)
+    day = models.CharField(...)  <span class="hljs-comment"># Mon-Fri</span>
+    period_number = models.PositiveSmallIntegerField() <span class="hljs-comment"># 1-6</span>
+    room = models.ForeignKey(Room, ...)
+    <span class="hljs-comment"># Constraints ensure no double-booking of Room, Staff, or Student Group</span>
+</div></code></pre>
+<h3 id="relationships-diagram-conceptual">Relationships Diagram (Conceptual)</h3>
+<p><code>Course</code> 1--N <code>Subject</code> N--1 <code>Staff</code>
+<code>Student</code> N--1 <code>Course</code>
+<code>Attendance</code> N--1 <code>Session</code> &amp; <code>Subject</code></p>
+<hr>
+<h2 id="5-views--logic">5. Views &amp; Logic</h2>
+<p>Views are split into three files based on roles to keep code clean.</p>
+<h3 id="admin-views-hodviewspy">Admin Views (<code>hod_views.py</code>)</h3>
+<p>Handles CRUD operations for staff, students, courses, and timetable management.
+<em>Example: Adding a Staff Member</em></p>
+<pre class="hljs"><code><div><span class="hljs-function"><span class="hljs-keyword">def</span> <span class="hljs-title">add_staff</span><span class="hljs-params">(request)</span>:</span>
+    form = StaffForm(request.POST <span class="hljs-keyword">or</span> <span class="hljs-literal">None</span>, request.FILES <span class="hljs-keyword">or</span> <span class="hljs-literal">None</span>)
+    <span class="hljs-keyword">if</span> request.method == <span class="hljs-string">'POST'</span>:
+        <span class="hljs-keyword">if</span> form.is_valid():
+            form.save()
+            messages.success(request, <span class="hljs-string">"Staff Added Successfully!"</span>)
+            <span class="hljs-keyword">return</span> redirect(<span class="hljs-string">'add_staff'</span>)
+    <span class="hljs-keyword">return</span> render(request, <span class="hljs-string">'hod_template/add_staff_template.html'</span>, {<span class="hljs-string">'form'</span>: form})
+</div></code></pre>
+<h3 id="staff-views-staffviewspy">Staff Views (<code>staff_views.py</code>)</h3>
+<p>Manages attendance taking, result uploads, and leave applications.
+<em>Example: Taking Attendance</em></p>
+<ul>
+<li>Fetches students based on subject and session.</li>
+<li>Saves <code>Attendance</code> record and multiple <code>AttendanceReport</code> records.</li>
+</ul>
+<h3 id="student-views-studentviewspy">Student Views (<code>student_views.py</code>)</h3>
+<p>Read-only views for attendance and results, plus forms for feedback and leave.</p>
+<hr>
+<h2 id="6-url-routing">6. URL Routing</h2>
+<p>Defined in <code>main_app/urls.py</code>.</p>
+<pre class="hljs"><code><div>urlpatterns = [
+    <span class="hljs-comment"># Common</span>
+    path(<span class="hljs-string">""</span>, views.login_page, name=<span class="hljs-string">'login_page'</span>),
+    path(<span class="hljs-string">"doLogin/"</span>, views.doLogin, name=<span class="hljs-string">'user_login'</span>),
+    
+    <span class="hljs-comment"># Admin</span>
+    path(<span class="hljs-string">"admin/home/"</span>, hod_views.admin_home, name=<span class="hljs-string">'admin_home'</span>),
+    path(<span class="hljs-string">"staff/add"</span>, hod_views.add_staff, name=<span class="hljs-string">'add_staff'</span>),
+    
+    <span class="hljs-comment"># Staff</span>
+    path(<span class="hljs-string">"staff/home/"</span>, staff_views.staff_home, name=<span class="hljs-string">'staff_home'</span>),
+    
+    <span class="hljs-comment"># Student</span>
+    path(<span class="hljs-string">"student/home/"</span>, student_views.student_home, name=<span class="hljs-string">'student_home'</span>),
+]
+</div></code></pre>
+<hr>
+<h2 id="7-templates--ui">7. Templates &amp; UI</h2>
+<p>The project uses <strong>AdminLTE</strong>, a Bootstrap-based admin dashboard template.</p>
+<ul>
+<li><strong>Base Template (<code>base.html</code>)</strong>: Contains the <code>&lt;head&gt;</code>, scripts, and structure.</li>
+<li><strong>Sidebar (<code>sidebar_template.html</code>)</strong>: Dynamic sidebar that changes links based on <code>user.user_type</code>.</li>
+<li><strong>Content Blocks</strong>: Child templates extend <code>base.html</code> and fill the <code>{% block content %}</code>.</li>
+</ul>
+<p><em>Example: <code>base.html</code> structure</em></p>
+<pre class="hljs"><code><div><span class="hljs-meta">&lt;!DOCTYPE <span class="hljs-meta-keyword">html</span>&gt;</span>
+<span class="hljs-tag">&lt;<span class="hljs-name">html</span>&gt;</span>
+<span class="hljs-tag">&lt;<span class="hljs-name">head</span>&gt;</span>...<span class="hljs-tag">&lt;/<span class="hljs-name">head</span>&gt;</span>
+<span class="hljs-tag">&lt;<span class="hljs-name">body</span>&gt;</span>
+  {% include 'main_app/sidebar_template.html' %}
+  <span class="hljs-tag">&lt;<span class="hljs-name">div</span> <span class="hljs-attr">class</span>=<span class="hljs-string">"content-wrapper"</span>&gt;</span>
+      {% block content %}{% endblock %}
+  <span class="hljs-tag">&lt;/<span class="hljs-name">div</span>&gt;</span>
+  {% include 'main_app/footer.html' %}
+<span class="hljs-tag">&lt;/<span class="hljs-name">body</span>&gt;</span>
+<span class="hljs-tag">&lt;/<span class="hljs-name">html</span>&gt;</span>
+</div></code></pre>
+<hr>
+<h2 id="8-forms--validation">8. Forms &amp; Validation</h2>
+<p>Defined in <code>main_app/forms.py</code>. Uses <code>ModelForm</code> for automatic field generation and validation.</p>
+<h3 id="custom-validations">Custom Validations</h3>
+<p>The <code>TimetableEntry</code> model has a <code>clean()</code> method to enforce complex rules:</p>
+<ul>
+<li>Staff cannot be in two places at once.</li>
+<li>Rooms cannot be double-booked.</li>
+<li>Lab sessions must be 2 periods long.</li>
+<li>Weekly credit limits for subjects must be respected.</li>
+</ul>
+<pre class="hljs"><code><div><span class="hljs-function"><span class="hljs-keyword">def</span> <span class="hljs-title">clean</span><span class="hljs-params">(self)</span>:</span>
+    <span class="hljs-comment"># Check for room clashes</span>
+    <span class="hljs-keyword">if</span> TimetableEntry.objects.filter(day=self.day, period=self.period, room=self.room).exists():
+        <span class="hljs-keyword">raise</span> ValidationError(<span class="hljs-string">"Room is already occupied!"</span>)
+</div></code></pre>
+<hr>
+<h2 id="9-authentication--permissions">9. Authentication &amp; Permissions</h2>
+<ul>
+<li>Uses Django's built-in <code>auth</code> system.</li>
+<li><strong>Custom Backend</strong>: <code>EmailBackend</code> (implied usage) allows logging in with Email instead of Username.</li>
+<li><strong>Signals</strong>: <code>post_save</code> signals in <code>models.py</code> automatically create <code>Admin</code>/<code>Staff</code>/<code>Student</code> profile objects when a <code>CustomUser</code> is created.</li>
+</ul>
+<hr>
+<h2 id="10-middleware">10. Middleware</h2>
+<p><strong>Role-Based Access Control (RBAC)</strong> is enforced via <code>LoginCheckMiddleWare</code> in <code>main_app/middleware.py</code>.
+It intercepts every request and redirects users if they try to access views not meant for their role.</p>
+<pre class="hljs"><code><div><span class="hljs-class"><span class="hljs-keyword">class</span> <span class="hljs-title">LoginCheckMiddleWare</span><span class="hljs-params">(MiddlewareMixin)</span>:</span>
+    <span class="hljs-function"><span class="hljs-keyword">def</span> <span class="hljs-title">process_view</span><span class="hljs-params">(self, request, view_func, view_args, view_kwargs)</span>:</span>
+        modulename = view_func.__module__
+        user = request.user
+        <span class="hljs-keyword">if</span> user.user_type == <span class="hljs-string">'1'</span>: <span class="hljs-comment"># Admin</span>
+            <span class="hljs-keyword">if</span> modulename == <span class="hljs-string">'main_app.student_views'</span>:
+                <span class="hljs-keyword">return</span> redirect(<span class="hljs-string">'admin_home'</span>) <span class="hljs-comment"># Block access to student views</span>
+        <span class="hljs-comment"># ... logic for Staff and Student</span>
+</div></code></pre>
+<hr>
+<h2 id="11-timetable-generation-algorithm">11. Timetable Generation Algorithm</h2>
+<p>Located in <code>main_app/scheduling.py</code>.
+<strong>Algorithm Type</strong>: Greedy Randomized Heuristic with Constraint Satisfaction.</p>
+<h3 id="how-it-works">How it works:</h3>
+<ol>
+<li><strong>Iterate</strong> through all Sessions and Subjects.</li>
+<li><strong>Greedy Allocation</strong>: For each subject, try to assign <code>credits</code> (number of classes) per week.</li>
+<li><strong>Randomized Slot Selection</strong>: Shuffles days and periods to avoid deterministic patterns.</li>
+<li><strong>Constraint Checks</strong>:
+<ul>
+<li><code>_find_free_room_for()</code>: Finds a room not occupied at that time.</li>
+<li><code>StaffUnavailability</code>: Checks if the teacher is free.</li>
+<li><code>TimetableEntry.clean()</code>: Final validation.</li>
+</ul>
+</li>
+<li><strong>Backtracking (Implicit)</strong>: If a slot fails validation, it tries the next available slot.</li>
+</ol>
+<hr>
+<h2 id="12-deployment--database-configuration">12. Deployment &amp; Database Configuration</h2>
+<p>The system supports both SQLite (default) and MongoDB (via Djongo).</p>
+<h3 id="mongodb-atlas-setup">MongoDB Atlas Setup</h3>
+<p>In <code>settings.py</code>:</p>
+<pre class="hljs"><code><div>MONGODB_URI = os.environ.get(<span class="hljs-string">'MONGODB_URI'</span>)
+<span class="hljs-keyword">if</span> MONGODB_URI:
+    DATABASES[<span class="hljs-string">'default'</span>] = {
+        <span class="hljs-string">'ENGINE'</span>: <span class="hljs-string">'djongo'</span>,
+        <span class="hljs-string">'NAME'</span>: <span class="hljs-string">'cms'</span>,
+        <span class="hljs-string">'CLIENT'</span>: {<span class="hljs-string">'host'</span>: MONGODB_URI}
+    }
+</div></code></pre>
+<p>To deploy:</p>
+<ol>
+<li>Set <code>MONGODB_URI</code> environment variable.</li>
+<li>Run <code>python manage.py collectstatic</code>.</li>
+<li>Use a WSGI server like <code>gunicorn</code>.</li>
+</ol>
+<hr>
+<h2 id="13-interview-preparation">13. Interview Preparation</h2>
+<h3 id="common-questions">Common Questions</h3>
+<p><strong>Q1: Why did you use a Custom User Model?</strong>
+<em>Answer</em>: To use <strong>Email</strong> as the primary identifier instead of a username and to add a <code>user_type</code> field to distinguish between HOD, Staff, and Students in a single table.</p>
+<p><strong>Q2: Explain the Timetable Algorithm.</strong>
+<em>Answer</em>: It's a greedy heuristic approach. We iterate through subjects and attempt to place them in empty slots. We use Django's <code>UniqueConstraint</code> in the database to strictly enforce no-clash rules (Room/Staff/Section integrity).</p>
+<p><strong>Q3: How does the Middleware work?</strong>
+<em>Answer</em>: <code>LoginCheckMiddleWare</code> checks <code>request.user.user_type</code> before the view is executed (<code>process_view</code>). If a student tries to access a staff URL, they are redirected to their home page.</p>
+<p><strong>Q4: What is <code>related_name</code> in Django models?</strong>
+<em>Answer</em>: It allows reverse lookups. For example, <code>Subject</code> has <code>staff = ForeignKey(Staff)</code>. If we define <code>related_name='subjects'</code>, we can access <code>staff_obj.subjects.all()</code> to get all subjects taught by that staff member.</p>
+<hr>
+<h2 id="14-qa-and-practical-exercises">14. Q&amp;A and Practical Exercises</h2>
+<h3 id="exercise-1-add-a-%22notice-board%22">Exercise 1: Add a &quot;Notice Board&quot;</h3>
+<p><strong>Task</strong>: Create a system where Admin can post notices visible to everyone.
+<strong>Steps</strong>:</p>
+<ol>
+<li>Create <code>Notice</code> model (title, content, date).</li>
+<li>Create <code>add_notice</code> view in <code>hod_views.py</code>.</li>
+<li>Add a section in <code>student_home</code> to fetch and display <code>Notice.objects.all()</code>.</li>
+</ol>
+<h3 id="exercise-2-implement-%22forgot-password%22">Exercise 2: Implement &quot;Forgot Password&quot;</h3>
+<p><strong>Task</strong>: Enable email-based password reset.
+<strong>Hint</strong>: Django has built-in views (<code>PasswordResetView</code>). You need to configure <code>EMAIL_BACKEND</code> in <code>settings.py</code> (e.g., using SMTP).</p>
+<hr>
+<p><em>End of Documentation</em></p>
+
+</body>
+</html>
