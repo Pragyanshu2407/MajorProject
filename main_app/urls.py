@@ -93,6 +93,10 @@ urlpatterns = [
     path("subject/edit/<int:subject_id>",
          hod_views.edit_subject, name='edit_subject'),
 
+    path("admin/risk/", hod_views.risk_dashboard, name='risk_dashboard'),
+    path("admin/risk/<int:student_id>/",
+         hod_views.admin_student_risk_detail, name='admin_student_risk_detail'),
+
 
     # Staff
     path("staff/home/", staff_views.staff_home, name='staff_home'),
@@ -134,6 +138,7 @@ urlpatterns = [
     path("staff/timetable/", staff_views.staff_timetable, name='staff_timetable'),
     path("staff/proctor/dashboard/", staff_views.proctor_dashboard, name='proctor_dashboard'),
     path("staff/fees/review/<int:fee_id>/", staff_views.staff_review_fee, name='staff_review_fee'),
+    path("staff/risk/<int:student_id>/", staff_views.staff_student_risk_detail, name='staff_student_risk_detail'),
 
     # Extra classes & unavailability
     path("staff/unavailability/", staff_views.staff_mark_unavailability, name='staff_mark_unavailability'),

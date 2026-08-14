@@ -12,13 +12,29 @@
             <ul class="list-group">
               {% for a in assignments %}
                 <li class="list-group-item d-flex justify-content-between align-items-center">
-                  {{ a.student }}
-                  <span class="badge badge-success">Active</span>
+                  <a href="{% url 'staff_student_risk_detail' a.student.id %}">{{ a.student }}</a>
+                  <span>
+                    {% if a.risk %}
+                      {% if a.risk.risk_level == "high" %}
+                        <span class="badge badge-danger">High Risk</span>
+                      {% elif a.risk.risk_level == "medium" %}
+                        <span class="badge badge-warning">Medium Risk</span>
+                      {% else %}
+                        <span class="badge badge-success">Low Risk</span>
+                      {% endif %}
+                    {% else %}
+                      <span class="badge badge-secondary">Not analyzed</span>
+                    {% endif %}
+                  </span>
                 </li>
               {% empty %}
                 <li class="list-group-item">No students assigned.</li>
               {% endfor %}
             </ul>
+            <p class="text-muted mt-2 mb-0">
+              <small>Risk levels are an early-warning indicator based on attendance and marks,
+              not a verdict. Click a student to see the full breakdown.</small>
+            </p>
           </div>
         </div>
       </div>

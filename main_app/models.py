@@ -234,6 +234,41 @@ class StudentResult(models.Model):
     updated_at = models.DateTimeField(auto_now=True)
 
 
+class StudentRiskPrediction(models.Model):
+    """Latest at-risk assessment for a student. One row per student,
+    overwritten by each `predict_student_risk` run -- see main_app/risk/
+    for how the score/level/factors are derived, and the README's "Student
+    At-Risk Prediction" section for the full explanation and disclaimer.
+    """
+    RISK_LOW = "low"
+    RISK_MEDIUM = "medium"
+    RISK_HIGH = "high"
+    RISK_CHOICES = [
+        (RISK_LOW, "Low Risk"),
+        (RISK_MEDIUM, "Medium Risk"),
+        (RISK_HIGH, "High Risk"),
+    ]
+
+    student = models.OneToOneField(Student, on_delete=models.CASCADE, related_name="risk_prediction")
+    risk_score = models.FloatField(help_text="0-100, higher = more at-risk")
+    risk_level = models.CharField(max_length=8, choices=RISK_CHOICES)
+    confidence = models.FloatField(
+        null=True, blank=True,
+        help_text="Trained model's predicted-class probability; null when falling back to the heuristic score alone",
+    )
+    key_factors = models.JSONField(default=list, help_text="Plain-English reasons behind the score, most significant first")
+    attendance_pct = models.FloatField(null=True, blank=True)
+    academic_avg_pct = models.FloatField(null=True, blank=True)
+    failed_subjects = models.PositiveSmallIntegerField(default=0)
+    total_backlogs = models.PositiveSmallIntegerField(default=0)
+    insufficient_data = models.BooleanField(default=False)
+    model_version = models.CharField(max_length=32)
+    predicted_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return f"{self.student} - {self.get_risk_level_display()} ({self.risk_score})"
+
+
 @receiver(post_save, sender=CustomUser)
 def create_user_profile(sender, instance, created, **kwargs):
     if created:

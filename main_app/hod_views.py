@@ -313,6 +313,77 @@ def manage_student(request):
     return render(request, "hod_template/manage_student.html", context)
 
 
+RISK_SORT_OPTIONS = {"-risk_score", "risk_score", "student__admin__last_name", "-predicted_at"}
+
+
+def risk_dashboard(request):
+    predictions_qs = StudentRiskPrediction.objects.select_related(
+        "student__admin", "student__course"
+    )
+
+    risk_filter = request.GET.get("risk", "")
+    if risk_filter in dict(StudentRiskPrediction.RISK_CHOICES):
+        predictions_qs = predictions_qs.filter(risk_level=risk_filter)
+
+    course_filter = request.GET.get("course", "")
+    if course_filter:
+        predictions_qs = predictions_qs.filter(student__course_id=course_filter)
+
+    search = request.GET.get("q", "").strip()
+    if search:
+        predictions_qs = predictions_qs.filter(
+            Q(student__admin__first_name__icontains=search)
+            | Q(student__admin__last_name__icontains=search)
+            | Q(student__admin__email__icontains=search)
+        )
+
+    sort = request.GET.get("sort", "-risk_score")
+    predictions_qs = predictions_qs.order_by(sort if sort in RISK_SORT_OPTIONS else "-risk_score")
+
+    # Summary cards always reflect institution-wide totals, independent of
+    # whatever filters are currently applied to the table below.
+    summary = {
+        level: StudentRiskPrediction.objects.filter(risk_level=level).count()
+        for level, _ in StudentRiskPrediction.RISK_CHOICES
+    }
+    unanalyzed_count = Student.objects.count() - StudentRiskPrediction.objects.count()
+
+    page_obj = Paginator(predictions_qs, MANAGEMENT_TABLE_PAGE_SIZE).get_page(request.GET.get("page"))
+
+    qs_params = request.GET.copy()
+    qs_params.pop("page", None)
+    qs = qs_params.urlencode()
+
+    context = {
+        "page_title": "At-Risk Students",
+        "predictions": page_obj,
+        "page_obj": page_obj,
+        "summary": summary,
+        "unanalyzed_count": unanalyzed_count,
+        "courses": Course.objects.order_by("name"),
+        "risk_choices": StudentRiskPrediction.RISK_CHOICES,
+        "current_risk": risk_filter,
+        "current_course": course_filter,
+        "current_q": search,
+        "current_sort": sort,
+        "qs_prefix": f"{qs}&" if qs else "",
+    }
+    return render(request, "hod_template/risk_dashboard.html", context)
+
+
+def admin_student_risk_detail(request, student_id):
+    student = get_object_or_404(
+        Student.objects.select_related("admin", "course", "semester"), id=student_id
+    )
+    prediction = StudentRiskPrediction.objects.filter(student=student).first()
+    context = {
+        "page_title": f"Risk: {student.admin.first_name} {student.admin.last_name}",
+        "student": student,
+        "prediction": prediction,
+    }
+    return render(request, "hod_template/student_risk_detail.html", context)
+
+
 def manage_course(request):
     courses_qs = Course.objects.order_by('name')
     page_obj = Paginator(courses_qs, MANAGEMENT_TABLE_PAGE_SIZE).get_page(request.GET.get('page'))

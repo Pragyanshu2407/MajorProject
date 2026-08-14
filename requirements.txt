@@ -23,3 +23,5 @@ channels_redis==3.4.1  # only exercised when REDIS_URL/CHANNEL_REDIS_URL is set;
 djangorestframework==3.12.4
 djangorestframework-simplejwt==4.7.2
 django-filter==2.4.0
+Faker==40.36.0  # only used by manage.py seed_data
+scikit-learn==1.5.2  # student at-risk prediction (main_app/risk/); brings in joblib for model persistence

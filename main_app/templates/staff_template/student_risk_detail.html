@@ -1,0 +1,67 @@
+{% extends 'main_app/base.html' %}
+{% load static %}
+{% block page_title %}{{page_title}}{% endblock page_title %}
+
+{% block content %}
+<section class="content">
+    <div class="container-fluid">
+
+        <div class="alert alert-info">
+            <strong>Early-warning tool, not a verdict.</strong> This prediction reflects
+            available academic and attendance indicators only, and does not mean the
+            student will necessarily drop out. Use it as a prompt to check in.
+        </div>
+
+        <div class="card">
+            <div class="card-header">
+                <h3 class="card-title">{{ student.admin.first_name }} {{ student.admin.last_name }}</h3>
+            </div>
+            <div class="card-body">
+                {% if not prediction %}
+                <p class="text-muted">No prediction on file yet for this student.</p>
+                {% else %}
+                <div class="row">
+                    <div class="col-md-3">
+                        <p><strong>Risk Level:</strong>
+                            {% if prediction.risk_level == "high" %}
+                            <span class="badge badge-danger">HIGH</span>
+                            {% elif prediction.risk_level == "medium" %}
+                            <span class="badge badge-warning">MEDIUM</span>
+                            {% else %}
+                            <span class="badge badge-success">LOW</span>
+                            {% endif %}
+                        </p>
+                        <p><strong>Risk Score:</strong> {{ prediction.risk_score }} / 100</p>
+                        {% if prediction.confidence is not None %}
+                        <p><strong>Model Confidence:</strong> {{ prediction.confidence|floatformat:2 }}</p>
+                        {% endif %}
+                        {% if prediction.insufficient_data %}
+                        <p><span class="badge badge-secondary">Limited data</span> Not enough attendance/marks history yet.</p>
+                        {% endif %}
+                    </div>
+                    <div class="col-md-4">
+                        <p><strong>Attendance:</strong> {% if prediction.attendance_pct is not None %}{{ prediction.attendance_pct }}%{% else %}No records yet{% endif %}</p>
+                        <p><strong>Current Semester Average:</strong> {% if prediction.academic_avg_pct is not None %}{{ prediction.academic_avg_pct }}%{% else %}No results yet{% endif %}</p>
+                        <p><strong>Failed Subjects (this semester):</strong> {{ prediction.failed_subjects }}</p>
+                        <p><strong>Total Backlogs (all semesters):</strong> {{ prediction.total_backlogs }}</p>
+                    </div>
+                    <div class="col-md-5">
+                        <p><strong>Risk Factors:</strong></p>
+                        <ol>
+                            {% for factor in prediction.key_factors %}
+                            <li>{{ factor }}</li>
+                            {% endfor %}
+                        </ol>
+                        <p class="text-muted">Last Prediction: {{ prediction.predicted_at|date:"d F Y, P" }}</p>
+                    </div>
+                </div>
+                {% endif %}
+
+                <hr>
+                <a href="{% url 'proctor_dashboard' %}" class="btn btn-outline-secondary">Back to Proctor Dashboard</a>
+                <span class="text-muted ml-2"><small>Fee and leave review actions for this student are on the Proctor Dashboard.</small></span>
+            </div>
+        </div>
+    </div>
+</section>
+{% endblock content %}

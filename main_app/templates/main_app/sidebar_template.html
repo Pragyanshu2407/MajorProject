@@ -291,6 +291,14 @@
                     </a>
                 </li>
                 <li class="nav-item">
+                    {% url 'risk_dashboard' as risk_dashboard %}
+                    <a href="{{ risk_dashboard }}"
+                        class="nav-link {% if risk_dashboard == request.path %} active {% endif %}">
+                        <i class="nav-icon fas fa-exclamation-triangle"></i>
+                        <p>At-Risk Students</p>
+                    </a>
+                </li>
+                <li class="nav-item">
                     {% url 'student_feedback_message' as student_feedback_message %}
 
                     <a href="{{ student_feedback_message }}"

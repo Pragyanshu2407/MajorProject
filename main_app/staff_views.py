@@ -19,6 +19,19 @@ from datetime import date
 from django.contrib import messages
 from django.urls import reverse
 
+TIMETABLE_DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri"]
+TIMETABLE_SLOT_LABELS = ["9-10", "10-11", "11-12", "12-1", "1-2", "2-3"]
+
+
+def _build_timetable_day_rows(entries):
+    grid = {d: [None] * 6 for d in TIMETABLE_DAYS}
+    for e in entries:
+        if 1 <= e.period_number <= 6:
+            end_p = min(e.period_number + max(1, int(getattr(e, "duration_periods", 1))) - 1, 6)
+            for p in range(e.period_number, end_p + 1):
+                grid[e.day][p - 1] = e
+    return [(d, grid[d]) for d in TIMETABLE_DAYS]
+
 
 def staff_home(request):
     staff = get_object_or_404(Staff, admin=request.user)
@@ -46,6 +59,13 @@ def staff_home(request):
     staff_notif_counts = [notif_by_date.get(d, 0) for d in day_dates]
     recent_notifications = NotificationStaff.objects.filter(staff=staff).order_by('-created_at')[:10]
 
+    # Same filter as staff_timetable, so the grid on the homepage matches
+    # the dedicated "My Timetable" page.
+    timetable_entries = (
+        TimetableEntry.objects.filter(staff=staff)
+        .select_related("session", "course", "section", "subject", "room", "subject__semester")
+    )
+
     context = {
         'page_title': 'Staff Panel - ' + str(staff.admin.first_name) + ' ' + str(staff.admin.last_name[0]) + '' + ' (' + str(staff.course) + ')',
         'total_students': total_students,
@@ -57,6 +77,8 @@ def staff_home(request):
         'notif_labels': notif_labels,
         'notif_counts': staff_notif_counts,
         'recent_notifications': recent_notifications,
+        'day_rows': _build_timetable_day_rows(timetable_entries),
+        'slot_labels': TIMETABLE_SLOT_LABELS,
     }
     return render(request, 'staff_template/home_content.html', context)
 
@@ -68,20 +90,11 @@ def staff_timetable(request):
         TimetableEntry.objects.filter(staff=staff)
         .select_related("session", "course", "section", "subject", "room", "subject__semester")
     )
-    days = ["Mon", "Tue", "Wed", "Thu", "Fri"]
-    grid = {d: [None] * 6 for d in days}
-    for e in entries:
-        if 1 <= e.period_number <= 6:
-            end_p = min(e.period_number + max(1, int(getattr(e, "duration_periods", 1))) - 1, 6)
-            for p in range(e.period_number, end_p + 1):
-                grid[e.day][p - 1] = e
-    # Build template-friendly rows as list of (day, row_entries)
-    day_rows = [(d, grid[d]) for d in days]
     context = {
         "page_title": "My Timetable",
-        "days": days,
-        "day_rows": day_rows,
-        "slot_labels": ["9-10", "10-11", "11-12", "12-1", "1-2", "2-3"],
+        "days": TIMETABLE_DAYS,
+        "day_rows": _build_timetable_day_rows(entries),
+        "slot_labels": TIMETABLE_SLOT_LABELS,
     }
     return render(request, "staff_template/timetable.html", context)
 
@@ -357,6 +370,14 @@ def proctor_dashboard(request):
     students = [a.student for a in assignments]
     fees = FeePayment.objects.filter(student__in=students).select_related("student", "session")
     leaves = LeaveReportStudent.objects.filter(student__in=students).select_related("student").order_by("-created_at")
+
+    risk_by_student_id = {
+        p.student_id: p
+        for p in StudentRiskPrediction.objects.filter(student__in=students)
+    }
+    for assignment in assignments:
+        assignment.risk = risk_by_student_id.get(assignment.student_id)
+
     context = {
         "page_title": "Proctor Dashboard",
         "assignments": assignments,
@@ -364,6 +385,24 @@ def proctor_dashboard(request):
         "leaves": leaves,
     }
     return render(request, "staff_template/proctor_dashboard.html", context)
+
+
+def staff_student_risk_detail(request, student_id: int):
+    staff = get_object_or_404(Staff, admin=request.user)
+    student = get_object_or_404(Student.objects.select_related("admin", "course", "semester"), id=student_id)
+    # Same object-level check as staff_review_fee: only this student's own
+    # proctor may view their risk details.
+    if not ProctorAssignment.objects.filter(proctor=staff, student=student, active=True).exists():
+        messages.error(request, "You are not the proctor for this student")
+        return redirect(reverse("proctor_dashboard"))
+
+    prediction = StudentRiskPrediction.objects.filter(student=student).first()
+    context = {
+        "page_title": f"Risk: {student.admin.first_name} {student.admin.last_name}",
+        "student": student,
+        "prediction": prediction,
+    }
+    return render(request, "staff_template/student_risk_detail.html", context)
 
 
 def staff_review_fee(request, fee_id: int):

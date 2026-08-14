@@ -90,7 +90,10 @@ class DashboardQueryCountTests(MediaIsolatedTestCase):
     def test_staff_home_query_count_and_correctness(self):
         client = Client()
         client.force_login(self.staff_user)
-        with self.assertNumQueries(10):
+        # 10 for the dashboard stats/charts (unchanged) + 1 for the
+        # timetable-grid widget on the same page (single select_related
+        # query, not per-row -- see test_query_counts_stay_flat_as_data_grows).
+        with self.assertNumQueries(11):
             resp = client.get('/staff/home/')
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(sorted(resp.context['subject_list']), sorted(s.name for s in self.subjects))
@@ -104,7 +107,10 @@ class DashboardQueryCountTests(MediaIsolatedTestCase):
     def test_student_home_query_count_and_correctness(self):
         client = Client()
         client.force_login(self.students[0].admin)
-        with self.assertNumQueries(10):
+        # 10 for the dashboard stats/charts (unchanged) + 1 for the
+        # timetable-grid widget on the same page (single select_related
+        # query, not per-row).
+        with self.assertNumQueries(11):
             resp = client.get('/student/home/')
         self.assertEqual(resp.status_code, 200)
         # student[0] is present for i=0,2 (even) and absent for i=1 (odd) --
@@ -135,5 +141,5 @@ class DashboardQueryCountTests(MediaIsolatedTestCase):
 
         client = Client()
         client.force_login(self.staff_user)
-        with self.assertNumQueries(10):
+        with self.assertNumQueries(11):
             client.get('/staff/home/')

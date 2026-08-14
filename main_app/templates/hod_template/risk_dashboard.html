@@ -1,0 +1,151 @@
+{% extends 'main_app/base.html' %}
+{% load static %}
+{% block page_title %}{{page_title}}{% endblock page_title %}
+
+{% block content %}
+<section class="content">
+    <div class="container-fluid">
+
+        <div class="alert alert-info">
+            <strong>Early-warning tool, not a verdict.</strong> These scores are based on
+            available academic and attendance indicators only. A high-risk prediction does
+            not mean a student will necessarily drop out -- treat it as a prompt to check in,
+            not a disciplinary signal.
+        </div>
+
+        {% if unanalyzed_count > 0 %}
+        <div class="alert alert-warning">
+            {{ unanalyzed_count }} student{{ unanalyzed_count|pluralize }} not yet analyzed
+            (run <code>python manage.py predict_student_risk</code> to include them).
+        </div>
+        {% endif %}
+
+        <div class="row">
+            <div class="col-lg-4 col-6">
+                <div class="small-box bg-danger">
+                    <div class="inner">
+                        <h3>{{ summary.high }}</h3>
+                        <p>High Risk</p>
+                    </div>
+                    <div class="icon"><i class="fas fa-exclamation-triangle"></i></div>
+                </div>
+            </div>
+            <div class="col-lg-4 col-6">
+                <div class="small-box bg-warning">
+                    <div class="inner">
+                        <h3>{{ summary.medium }}</h3>
+                        <p>Medium Risk</p>
+                    </div>
+                    <div class="icon"><i class="fas fa-exclamation-circle"></i></div>
+                </div>
+            </div>
+            <div class="col-lg-4 col-6">
+                <div class="small-box bg-success">
+                    <div class="inner">
+                        <h3>{{ summary.low }}</h3>
+                        <p>Low Risk</p>
+                    </div>
+                    <div class="icon"><i class="fas fa-check-circle"></i></div>
+                </div>
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="card-header">
+                <h3 class="card-title">{{ page_title }}</h3>
+            </div>
+            <div class="card-body">
+                <form method="get" class="form-inline mb-3">
+                    <input type="text" name="q" value="{{ current_q }}" class="form-control mr-2 mb-2"
+                           placeholder="Search by name or email">
+                    <select name="risk" class="form-control mr-2 mb-2">
+                        <option value="">All risk levels</option>
+                        {% for value, label in risk_choices %}
+                        <option value="{{ value }}" {% if current_risk == value %}selected{% endif %}>{{ label }}</option>
+                        {% endfor %}
+                    </select>
+                    <select name="course" class="form-control mr-2 mb-2">
+                        <option value="">All departments</option>
+                        {% for course in courses %}
+                        <option value="{{ course.id }}" {% if current_course == course.id|stringformat:"s" %}selected{% endif %}>{{ course.name }}</option>
+                        {% endfor %}
+                    </select>
+                    <select name="sort" class="form-control mr-2 mb-2">
+                        <option value="-risk_score" {% if current_sort == "-risk_score" %}selected{% endif %}>Highest risk first</option>
+                        <option value="risk_score" {% if current_sort == "risk_score" %}selected{% endif %}>Lowest risk first</option>
+                        <option value="student__admin__last_name" {% if current_sort == "student__admin__last_name" %}selected{% endif %}>Name</option>
+                        <option value="-predicted_at" {% if current_sort == "-predicted_at" %}selected{% endif %}>Most recently analyzed</option>
+                    </select>
+                    <button type="submit" class="btn btn-primary mb-2">Apply</button>
+                </form>
+
+                <table class="table table-bordered table-hover">
+                    <thead class="thead-dark">
+                        <tr>
+                            <th>Student</th>
+                            <th>Department</th>
+                            <th>Attendance</th>
+                            <th>Academic Avg</th>
+                            <th>Risk</th>
+                            <th>Score</th>
+                            <th>Last Analyzed</th>
+                            <th>Action</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for prediction in predictions %}
+                        <tr>
+                            <td>{{ prediction.student.admin.last_name }}, {{ prediction.student.admin.first_name }}</td>
+                            <td>{{ prediction.student.course.name|default:"-" }}</td>
+                            <td>{% if prediction.attendance_pct is not None %}{{ prediction.attendance_pct }}%{% else %}-{% endif %}</td>
+                            <td>{% if prediction.academic_avg_pct is not None %}{{ prediction.academic_avg_pct }}%{% else %}-{% endif %}</td>
+                            <td>
+                                {% if prediction.risk_level == "high" %}
+                                <span class="badge badge-danger">High</span>
+                                {% elif prediction.risk_level == "medium" %}
+                                <span class="badge badge-warning">Medium</span>
+                                {% else %}
+                                <span class="badge badge-success">Low</span>
+                                {% endif %}
+                                {% if prediction.insufficient_data %}
+                                <span class="badge badge-secondary" title="Not enough attendance/marks history yet">Limited data</span>
+                                {% endif %}
+                            </td>
+                            <td>{{ prediction.risk_score }}</td>
+                            <td>{{ prediction.predicted_at|date:"d M Y" }}</td>
+                            <td>
+                                <a href="{% url 'admin_student_risk_detail' prediction.student.id %}" class="btn btn-sm btn-info">View</a>
+                            </td>
+                        </tr>
+                        {% empty %}
+                        <tr><td colspan="8" class="text-muted">No predictions match these filters.</td></tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+
+                {% if page_obj.paginator.num_pages > 1 %}
+                <nav aria-label="Page navigation">
+                    <ul class="pagination justify-content-center">
+                        {% if page_obj.has_previous %}
+                            <li class="page-item"><a class="page-link" href="?{{ qs_prefix }}page=1">&laquo; First</a></li>
+                            <li class="page-item"><a class="page-link" href="?{{ qs_prefix }}page={{ page_obj.previous_page_number }}">Previous</a></li>
+                        {% else %}
+                            <li class="page-item disabled"><span class="page-link">&laquo; First</span></li>
+                            <li class="page-item disabled"><span class="page-link">Previous</span></li>
+                        {% endif %}
+                        <li class="page-item disabled"><span class="page-link">Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span></li>
+                        {% if page_obj.has_next %}
+                            <li class="page-item"><a class="page-link" href="?{{ qs_prefix }}page={{ page_obj.next_page_number }}">Next</a></li>
+                            <li class="page-item"><a class="page-link" href="?{{ qs_prefix }}page={{ page_obj.paginator.num_pages }}">Last &raquo;</a></li>
+                        {% else %}
+                            <li class="page-item disabled"><span class="page-link">Next</span></li>
+                            <li class="page-item disabled"><span class="page-link">Last &raquo;</span></li>
+                        {% endif %}
+                    </ul>
+                </nav>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+</section>
+{% endblock content %}

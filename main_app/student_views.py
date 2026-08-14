@@ -16,11 +16,26 @@ from datetime import timedelta
 from django.db.models import Count, Q
 from django.db.models.functions import TruncDate
 
+TIMETABLE_DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri"]
+TIMETABLE_SLOT_LABELS = ["9-10", "10-11", "11-12", "12-1", "1-2", "2-3"]
+
+
+def _build_timetable_day_rows(entries):
+    grid = {d: [None] * 6 for d in TIMETABLE_DAYS}
+    for e in entries:
+        if 1 <= e.period_number <= 6:
+            end_p = min(e.period_number + max(1, int(getattr(e, "duration_periods", 1))) - 1, 6)
+            for p in range(e.period_number, end_p + 1):
+                grid[e.day][p - 1] = e
+    return [(d, grid[d]) for d in TIMETABLE_DAYS]
+
 
 def student_home(request):
     student = get_object_or_404(Student, admin=request.user)
-    # Subject now relates to Course via M2M 'courses'
-    total_subject = Subject.objects.filter(courses=student.course).count()
+    # Subject now relates to Course via M2M 'courses'. A course spans many
+    # semesters' worth of subjects, so scope by the student's own semester
+    # too -- otherwise a Sem 1 student sees every subject up to Sem 8.
+    total_subject = Subject.objects.filter(courses=student.course, semester=student.semester).count()
     total_attendance = AttendanceReport.objects.filter(student=student).count()
     total_present = AttendanceReport.objects.filter(student=student, status=True).count()
     if total_attendance == 0:  # Don't divide. DivisionByZero
@@ -31,7 +46,7 @@ def student_home(request):
 
     # Was 2 queries per subject (present/absent counts); conditional Count()
     # annotations get every subject's breakdown in a single query.
-    subjects = Subject.objects.filter(courses=student.course).annotate(
+    subjects = Subject.objects.filter(courses=student.course, semester=student.semester).annotate(
         present_count=Count(
             'attendance__attendancereport',
             filter=Q(attendance__attendancereport__student=student, attendance__attendancereport__status=True),
@@ -58,6 +73,14 @@ def student_home(request):
     notif_counts = [notif_by_date.get(d, 0) for d in day_dates]
     recent_notifications = NotificationStudent.objects.filter(student=student).order_by('-created_at')[:10]
 
+    # Same section/session filter as student_timetable, so the grid on the
+    # homepage matches the dedicated "My Timetable" page.
+    timetable_entries = (
+        TimetableEntry.objects
+        .filter(session=student.session, section=student.section)
+        .select_related("subject", "staff", "room")
+    )
+
     context = {
         'total_attendance': total_attendance,
         'percent_present': percent_present,
@@ -70,7 +93,8 @@ def student_home(request):
         'notif_labels': notif_labels,
         'notif_counts': notif_counts,
         'recent_notifications': recent_notifications,
-
+        'day_rows': _build_timetable_day_rows(timetable_entries),
+        'slot_labels': TIMETABLE_SLOT_LABELS,
     }
     return render(request, 'student_template/home_content.html', context)
 
@@ -84,19 +108,11 @@ def student_timetable(request):
         .filter(session=student.session, section=student.section)
         .select_related("subject", "staff", "room")
     )
-    days = ["Mon", "Tue", "Wed", "Thu", "Fri"]
-    grid = {d: [None] * 6 for d in days}
-    for e in entries:
-        if 1 <= e.period_number <= 6:
-            end_p = min(e.period_number + max(1, int(getattr(e, "duration_periods", 1))) - 1, 6)
-            for p in range(e.period_number, end_p + 1):
-                grid[e.day][p - 1] = e
-    day_rows = [(d, grid[d]) for d in days]
     context = {
         "page_title": "My Timetable",
-        "days": days,
-        "day_rows": day_rows,
-        "slot_labels": ["9-10", "10-11", "11-12", "12-1", "1-2", "2-3"],
+        "days": TIMETABLE_DAYS,
+        "day_rows": _build_timetable_day_rows(entries),
+        "slot_labels": TIMETABLE_SLOT_LABELS,
     }
     return render(request, "student_template/timetable.html", context)
 
@@ -153,8 +169,8 @@ def student_view_attendance(request):
     if request.method != 'POST':
         course = get_object_or_404(Course, id=student.course.id)
         context = {
-            # Filter by M2M 'courses'
-            'subjects': Subject.objects.filter(courses=course),
+            # Filter by M2M 'courses', scoped to the student's own semester
+            'subjects': Subject.objects.filter(courses=course, semester=student.semester),
             'page_title': 'View Attendance'
         }
         return render(request, 'student_template/student_view_attendance.html', context)
@@ -316,9 +332,11 @@ def view_books(request):
 # Notes view and MCQ tests for students
 def student_view_notes(request):
     student = get_object_or_404(Student, admin=request.user)
-    subjects = Subject.objects.filter(courses=student.course)
+    subjects = Subject.objects.filter(courses=student.course, semester=student.semester)
     subject_id = request.GET.get("subject")
-    notes_qs = Note.objects.filter(subject__courses=student.course).select_related("subject", "staff")
+    notes_qs = Note.objects.filter(
+        subject__courses=student.course, subject__semester=student.semester
+    ).select_related("subject", "staff")
     if subject_id:
         notes_qs = notes_qs.filter(subject_id=subject_id)
     context = {
@@ -335,7 +353,7 @@ def student_available_tests(request):
     now = timezone.now()
     tests = (
         MCQTest.objects
-        .filter(subject__courses=student.course, is_active=True)
+        .filter(subject__courses=student.course, subject__semester=student.semester, is_active=True)
         .filter(Q(scheduled_at__isnull=True) | Q(scheduled_at__lte=now))
         .select_related("subject", "staff")
     )
@@ -348,7 +366,9 @@ def student_available_tests(request):
 
 def student_take_test(request, test_id: int):
     student = get_object_or_404(Student, admin=request.user)
-    test = get_object_or_404(MCQTest, id=test_id, subject__courses=student.course, is_active=True)
+    test = get_object_or_404(
+        MCQTest, id=test_id, subject__courses=student.course, subject__semester=student.semester, is_active=True
+    )
     # Enforce schedule: block access before scheduled time
     now = timezone.now()
     if test.scheduled_at and test.scheduled_at > now and request.method != "POST":

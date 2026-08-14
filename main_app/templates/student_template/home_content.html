@@ -149,7 +149,55 @@
                 </div>
               </div>
             </div>
-            </div>  
+            <div class="row mt-3">
+              <div class="col-12">
+                <div class="card card-dark">
+                  <div class="card-header">
+                    <h3 class="card-title">Weekly Timetable</h3>
+                    <div class="card-tools">
+                      <button type="button" class="btn btn-tool" data-card-widget="collapse"><i class="fas fa-minus"></i></button>
+                      <button type="button" class="btn btn-tool" data-card-widget="remove"><i class="fas fa-times"></i></button>
+                    </div>
+                  </div>
+                  <div class="card-body table-responsive p-0">
+                    <table class="table table-bordered mb-0">
+                      <thead>
+                        <tr>
+                          <th>Day \ Time</th>
+                          {% for lbl in slot_labels %}
+                            <th>{{ lbl }}</th>
+                          {% endfor %}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {% for d, row in day_rows %}
+                        <tr>
+                          <td><strong>{{ d }}</strong></td>
+                          {% for p in row %}
+                            <td>
+                              {% if p %}
+                                <div>
+                                  <strong>{{ p.subject.name }}</strong>
+                                  {% if p.is_lab %}
+                                    <span class="badge badge-info ml-1">Lab</span>
+                                  {% endif %}
+                                </div>
+                                <div>Staff: {{ p.staff.admin.first_name }} {{ p.staff.admin.last_name }}</div>
+                                <div>Room: {{ p.room.name }}</div>
+                              {% else %}
+                                <span class="text-muted">Free</span>
+                              {% endif %}
+                            </td>
+                          {% endfor %}
+                        </tr>
+                        {% endfor %}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+            </div>
+            </div>
             </section>
 {% endblock content %}
 
