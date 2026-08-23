@@ -13,7 +13,6 @@ https://docs.djangoproject.com/en/3.1/ref/settings/
 from datetime import timedelta
 
 import dj_database_url
-import environ
 import os
 from pathlib import Path
 
@@ -23,17 +22,15 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 
 # django-environ reads BASE_DIR/.env and loads its keys into os.environ,
 # so anything below still using os.environ.get(...) keeps working unchanged.
-env = environ.Env()
-environ.Env.read_env(str(BASE_DIR / '.env'))
+env = os.environ.Env()
+os.environ.Env.read_env(str(BASE_DIR / '.env'))
 
 
 # Quick-start development settings - unsuitable for production
 # See https://docs.djangoproject.com/en/3.1/howto/deployment/checklist/
 
 # SECURITY WARNING: keep the secret key used in production secret!
-# No default is provided on purpose: the app must fail fast if SECRET_KEY
-# is missing rather than silently falling back to a key committed to source control.
-SECRET_KEY = env('SECRET_KEY')
+SECRET_KEY = os.environ.get('SECRET_KEY') # Consider using your secret key
 
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = env.bool('DEBUG', default=False)
